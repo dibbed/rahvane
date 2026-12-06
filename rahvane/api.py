@@ -43,7 +43,7 @@ def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
     max_body_bytes: int = 16_384, requests_per_minute: int = 120,
-    roads_path: str | None = None
+    roads_path: str | None = None, guidance_country: str | None = None
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -53,7 +53,7 @@ def create_app(
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            providers = [Valhalla(client, valhalla_url)] if valhalla_url else []
+            providers = [Valhalla(client, valhalla_url, guidance_country=guidance_country)] if valhalla_url else []
             app.state.router = Router(providers)
             app.state.places = PlaceIndex.load(places_path) if places_path else None
             app.state.trips = TripStore(Path(trips_path)) if trips_path else None
@@ -150,4 +150,5 @@ app = create_app(
     places_path=os.getenv("RAHVANE_PLACES_PATH"),
     trips_path=os.getenv("RAHVANE_TRIPS_PATH"),
     roads_path=os.getenv("RAHVANE_ROADS_PATH"),
+    guidance_country=os.getenv("RAHVANE_GUIDANCE_COUNTRY") or None,
 )
