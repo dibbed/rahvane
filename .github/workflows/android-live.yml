@@ -1,7 +1,25 @@
 name: Android live integration
 on:
   push:
-    branches: ['feature/android-e2e']
+    branches: [main, development]
+    paths:
+      - 'android/**'
+      - 'rahvane/**'
+      - 'scripts/android_live_ci.sh'
+      - 'scripts/build_places.py'
+      - 'scripts/prepare_web_map.sh'
+      - 'uv.lock'
+      - '.github/workflows/android-live.yml'
+  pull_request:
+    branches: [main, development]
+    paths:
+      - 'android/**'
+      - 'rahvane/**'
+      - 'scripts/android_live_ci.sh'
+      - 'scripts/build_places.py'
+      - 'scripts/prepare_web_map.sh'
+      - 'uv.lock'
+      - '.github/workflows/android-live.yml'
   workflow_dispatch:
 
 permissions:
