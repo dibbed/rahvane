@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from rahvane import neshan
-from rahvane.routing import ProviderError, RouteRequest
+from rahvane.routing import ProviderError, Router, RouteRequest, Valhalla
 
 REQUEST = RouteRequest(
     origin={"lat": 36.84, "lon": 54.43},
@@ -117,5 +117,40 @@ def test_invalid_or_empty_provider_payload(body, status):
             with pytest.raises(ProviderError) as exc:
                 await neshan.Neshan(client, "fixture-key").routes(REQUEST)
             assert exc.value.status == status
+
+    asyncio.run(run())
+
+
+def test_two_provider_contract_preserves_provenance():
+    async def run():
+        def handle(request):
+            if request.url.host == "api.neshan.org":
+                return httpx.Response(200, json=payload())
+            return httpx.Response(
+                200,
+                json={
+                    "code": "Ok",
+                    "routes": [
+                        {
+                            "duration": 200,
+                            "distance": 1700,
+                            "geometry": {"type": "LineString", "coordinates": GEOMETRY},
+                        }
+                    ],
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            router = Router([
+                Valhalla(client, "http://localhost:8002"),
+                neshan.Neshan(client, "fixture-key"),
+            ])
+            result = await router.route(REQUEST.model_copy(update={"compare_geometry": True}))
+            assert [r.provider for r in result.routes] == ["valhalla", "neshan"]
+            assert [p.status for p in result.providers] == ["ok", "ok"]
+            assert result.ranking.identical_geometry_groups == [[0, 1]]
+            assert result.comparison is not None
+            assert result.comparison.pairs[0].eta_delta_s == -20
+            assert result.comparison.pairs[0].frechet_distance_m == 0
 
     asyncio.run(run())
