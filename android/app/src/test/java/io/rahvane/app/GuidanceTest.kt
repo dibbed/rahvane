@@ -36,4 +36,9 @@ class GuidanceTest {
         val maneuver = Maneuver("roundabout", null, Coordinate(36.84, 54.43), 20.0, "", 3)
         assertEquals("در میدان از خروجی 3 خارج شوید", maneuverLabel(maneuver))
     }
+    @Test fun roadNameChangeIsNotATurn() {
+        val step = Maneuver("new name", "left", Coordinate(36.84, 54.43), 20.0, "خیابان", null)
+        assertEquals("نام معبر تغییر می‌کند", maneuverLabel(step))
+        assertEquals("از میدان خارج شوید", maneuverLabel(step.copy(kind = "exit rotary")))
+    }
 }
