@@ -1,0 +1,91 @@
+import { expect, test } from "@playwright/test";
+
+// Synthetic provider response, not a measured trip.
+const routes = [
+  { provider: "valhalla", distance_m: 2944, duration_s: 283,
+    geometry: [[54.43,36.84],[54.435,36.843],[54.44,36.85]],
+    traffic_status: "unknown", restrictions_status: "unknown" },
+  { provider: "valhalla", distance_m: 3757, duration_s: 347,
+    geometry: [[54.43,36.84],[54.439,36.843],[54.44,36.85]],
+    traffic_status: "unknown", restrictions_status: "unknown" },
+];
+const result = {
+  routes,
+  providers: [{ provider: "valhalla", status: "ok", latency_ms: 10 }],
+  ranking: { scores: routes.map((route, route_index) => ({
+    route_index, reported_eta_s: route.duration_s, distance_penalty_s: 0, cost_s: route.duration_s,
+  })) },
+};
+
+test("renders ranked routes, switches selection, and invalidates stale results", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/v1/routes", async (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer test-token");
+    expect(route.request().postDataJSON().origin).toEqual({ lat: 36.84, lon: 54.43 });
+    await route.fulfill({ json: result });
+  });
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.locator(".route-card")).toHaveCount(2);
+  await expect(page.locator(".route-card").first()).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".route-card").last().click();
+  await expect(page.locator(".route-card").last()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  await page.getByLabel("مقصد", { exact: true }).fill("36.86, 54.44");
+  await expect(page.locator(".route-card")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("handles authorization errors and invalid coordinates on a narrow viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/v1/routes", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("invalid");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.getByRole("alert")).toHaveText("توکن دسترسی معتبر نیست.");
+  await page.getByLabel("مبدا", { exact: true }).fill("100, 54");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.getByRole("alert")).toHaveText("مختصات معتبر مبدا و مقصد را وارد کنید.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("selects a point on the map and advances to the destination", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await page.getByRole("button", { name: "انتخاب مبدا روی نقشه" }).click();
+  const old = await page.getByLabel("مبدا", { exact: true }).inputValue();
+  await page.locator(".maplibregl-canvas").click({ position: { x: 300, y: 200 } });
+  await expect(page.getByLabel("مبدا", { exact: true })).not.toHaveValue(old);
+  await expect(page.getByRole("button", { name: "انتخاب مقصد روی نقشه" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("live Gorgan route via the local API", async ({ page }) => {
+  test.skip(!process.env.RAHVANE_WEB_TEST_TOKEN, "Local live test requires an operator-managed API");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const mapErrors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") mapErrors.push(message.text() + " at " + message.location().url); });
+  const roadsResponse = page.waitForResponse((response) => response.url().endsWith("/local-roads.geojson"));
+  await page.goto("/");
+  expect((await roadsResponse).ok()).toBe(true);
+  await page.getByLabel("توکن بک‌اند").fill(process.env.RAHVANE_WEB_TEST_TOKEN!);
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect.poll(() => page.locator(".route-card").count(), { timeout: 20000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".provider")).toContainText("valhalla");
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await expect(page.locator(".map-note")).toHaveText("مبدا یا مقصد را روی نقشه انتخاب کنید");
+  await page.waitForTimeout(1000);
+  if (process.env.RAHVANE_WEB_SCREENSHOT) {
+    await page.screenshot({ path: "test-results/live-desktop.png" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: "test-results/live-mobile.png", fullPage: true });
+  }
+  expect(errors).toEqual([]);
+  expect(mapErrors).toEqual([]);
+});
