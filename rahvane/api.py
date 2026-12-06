@@ -18,11 +18,15 @@ from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
 
+MAX_ROAD_BYTES = 8_000_000
+MAX_ROAD_FEATURES = 100_000
+MAX_ROAD_VERTICES = 250_000
+
 
 def load_roads(path: str) -> bytes:
     with Path(path).open("rb") as file:
-        body = file.read(8_000_001)
-    if len(body) > 8_000_000:
+        body = file.read(MAX_ROAD_BYTES + 1)
+    if len(body) > MAX_ROAD_BYTES:
         raise ValueError("Local road map exceeds size limit")
     data = json.loads(body)
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
@@ -30,12 +34,28 @@ def load_roads(path: str) -> bytes:
     features = data.get("features")
     if not isinstance(features, list) or not features:
         raise ValueError("Empty road map")
+    if len(features) > MAX_ROAD_FEATURES:
+        raise ValueError("Local road map exceeds feature limit")
+    vertices = 0
     for item in features:
         if not isinstance(item, dict) or item.get("type") != "Feature":
             raise ValueError("Invalid road feature")
         geometry = item.get("geometry")
         if not isinstance(geometry, dict) or geometry.get("type") != "LineString":
             raise ValueError("Expected road linework")
+        line = geometry.get("coordinates")
+        if not isinstance(line, list) or len(line) < 2:
+            raise ValueError("Expected a road line with at least two positions")
+        vertices += len(line)
+        if vertices > MAX_ROAD_VERTICES:
+            raise ValueError("Local road map exceeds vertex limit")
+        for position in line:
+            if not isinstance(position, list) or len(position) != 2:
+                raise ValueError("Expected longitude and latitude")
+            lon, lat = position
+            if (type(lon) not in (int, float) or not -180 <= lon <= 180
+                    or type(lat) not in (int, float) or not -90 <= lat <= 90):
+                raise ValueError("Invalid road coordinates")
     return body
 
 
