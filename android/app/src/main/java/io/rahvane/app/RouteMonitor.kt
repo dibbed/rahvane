@@ -12,7 +12,7 @@ private const val MAX_ACCURACY_M = 30.0
 
 private fun lonDelta(degrees: Double) = ((degrees + 180) % 360 + 360) % 360 - 180
 
-private fun separation(a: Coordinate, b: Coordinate): Double {
+internal fun separation(a: Coordinate, b: Coordinate): Double {
     val lat = Math.toRadians(b.lat - a.lat)
     val lon = Math.toRadians(lonDelta(b.lon - a.lon))
     val h = sin(lat / 2).pow(2) + cos(Math.toRadians(a.lat)) *
@@ -20,18 +20,24 @@ private fun separation(a: Coordinate, b: Coordinate): Double {
     return 2 * EARTH_RADIUS_M * asin(sqrt(h.coerceIn(0.0, 1.0)))
 }
 
-fun distanceToRoute(point: Coordinate, shape: List<Coordinate>): Double {
-    require(shape.size >= 2)
+internal data class SegmentProjection(val distanceM: Double, val fraction: Double)
+
+internal fun projectSegment(point: Coordinate, a: Coordinate, b: Coordinate): SegmentProjection {
     val metres = EARTH_RADIUS_M * PI / 180
     val scale = metres * cos(Math.toRadians(point.lat))
-    return shape.zipWithNext().minOf { (a, b) ->
-        val ax = lonDelta(a.lon - point.lon) * scale
-        val ay = (a.lat - point.lat) * metres
-        val dx = lonDelta(b.lon - a.lon) * scale
-        val dy = (b.lat - a.lat) * metres
-        val squared = dx * dx + dy * dy
-        val fraction = if (squared == 0.0) 0.0 else (-(ax * dx + ay * dy) / squared).coerceIn(0.0, 1.0)
-        hypot(ax + fraction * dx, ay + fraction * dy)
+    val ax = lonDelta(a.lon - point.lon) * scale
+    val ay = (a.lat - point.lat) * metres
+    val dx = lonDelta(b.lon - a.lon) * scale
+    val dy = (b.lat - a.lat) * metres
+    val squared = dx * dx + dy * dy
+    val fraction = if (squared == 0.0) 0.0 else (-(ax * dx + ay * dy) / squared).coerceIn(0.0, 1.0)
+    return SegmentProjection(hypot(ax + fraction * dx, ay + fraction * dy), fraction)
+}
+
+fun distanceToRoute(point: Coordinate, shape: List<Coordinate>): Double {
+    require(shape.size >= 2)
+    return (0 until shape.lastIndex).minOf { i ->
+        projectSegment(point, shape[i], shape[i + 1]).distanceM
     }
 }
 
