@@ -1,60 +1,75 @@
 # ETA evaluation protocol
 
-This is a plan for a future, explicitly approved pilot, not a result about
-traffic or a proposal to enable trip collection now. The eligible estimand is
-error on completed, opted-in trips that the traveller reports following.
-It does not represent every route, user or city.
+This command compares a provider's unmodified ETA with an experimental median-error correction. It does not collect trips or calibrate the live API.
 
-## Measurement and consent
+## Input
 
-- Keep collection disabled unless a separate pilot is approved. The current
-  backend only enables the local store if `RAHVANE_TRIP_DB` is set.
-- Describe the fields before opt-in: a random trip handle, provider, estimate,
-  and start/completion timing. No location trail, coordinates or user identity
-  are stored in the trip table. Timing records are still sensitive; do not
-  present them as anonymous or put exports in Git or CI artifacts.
-- The current clock starts when the start request reaches the server and stops
-  when completion reaches it. Delayed taps, stops and route deviations can
-  distort the measurement. Route adherence is self-reported, not verified by
-  GPS. An operator must not interpret this as pure driving time.
-- Make the stop/delete controls easy to find. Keep SQLite and exports in a
-  restricted local directory. Purging runs on startup/use, not automatically
-  at midnight; arrange the local purge job separately if real data are
-  enabled. The database uses a 30-day cutoff from the start timestamp; export
-  copies need their own deletion policy and are not purged by the code.
+Keep the JSON file under the ignored `data/` directory, outside Git. Each record must describe a completed, consented trip and a prediction made before travel on the same route, mode and departure conditions. Do not retain external provider data without permission. The following is a synthetic example of the schema, not a measured trip.
 
-## Baselines and decision rules
+```json
+[
+  {
+    "trip_id": "example-001",
+    "provider": "valhalla",
+    "predicted_at": "2026-01-08T09:00:00Z",
+    "completed_at": "2026-01-08T09:05:00Z",
+    "predicted_s": 280,
+    "actual_s": 300
+  }
+]
+```
 
-1. Decide the cutoff, data eligibility, retention and minimum meaningful
-   improvement before examining the holdout. Keep complete trips together;
-   discard trips crossing the temporal cutoff. Report excluded crossings and
-   the number of unique holdout trips separately from observations.
-2. Keep the unadjusted Valhalla estimate as the baseline. Estimate the optional
-   additive correction using only the training median of observed minus
-   predicted seconds. The command-line default of 20 training trips is only
-   an implementation gate, not evidence that 20 trips suffice.
-3. Compare unadjusted and corrected errors on the identical held-out trips.
-   Report MAE, signed bias and p90 absolute error, with uncertainty estimated
-   over paired trips if the sample supports it. If repeat-trip clustering is
-   known, account for it; the current local schema cannot establish
-   held-out-user or held-out-route generalisation. Do not collect identifiers
-   just to meet this goal; obtain a separate design approval if needed.
-4. Do not turn on the correction based on synthetic evidence or a single small
-   split. Do not compare ETA errors from alternate routes nobody drove or from
-   different unpaired populations, and do not claim superiority to another
-   provider without comparable observations and matching permissions.
+Use opaque trip identifiers, not names, account IDs, addresses or GPS traces. Use one prediction per trip and provider. Timestamps must include an offset. Distances and routes are deliberately absent from this evaluation input; verifying that the actual trip corresponds to the predicted route is the responsibility of the data preparation process. Do not use the duration of a driven route as ground truth for an alternative that was not driven.
+
+## Split and metrics
+
+- Training: completion at or before the cutoff.
+- Holdout: prediction at or after the cutoff.
+- Trips spanning the cutoff are excluded. A trip ID cannot appear in different splits, including across providers. Duplicate trip/provider observations are rejected.
+- For each provider, the bias is the median of training residuals (actual minus predicted seconds). Fewer than 20 training observations disables the correction by default. This is a preliminary threshold, not evidence of statistical adequacy.
+- Corrected ETA is max(1 second, predicted ETA plus training bias). Raw and corrected errors are calculated on the same holdout records.
+- Report count, MAE, median absolute error, RMSE, mean signed error and nearest-rank P90 absolute error, all in seconds. Missing metrics and unavailable bias are null.
+
+```sh
+uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-10T00:00:00Z
+```
+
+The command writes aggregate results to stdout without trip identifiers. It makes no network requests. Keep any redirected reports local until their data-use and privacy implications are reviewed.
+
+## Limits
+
+Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, uncertainty interval, route-choice experiment or significance test yet. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
+
+The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
+
+## Proposed pilot safeguards
+
+Keep collection disabled unless a separate pilot is approved. The current
+backend enables the local store only if `RAHVANE_TRIP_DB` is set. Explain
+exactly which timing fields are kept and how participants can omit or delete
+a trip. No location trail, coordinates or user identity are stored in the
+trip table, but timing records are still sensitive.
+
+The current clock starts when the start request reaches the server and stops
+at completion. Delayed taps, stops and route deviations can distort the
+elapsed time; adherence is self-reported, so this is not pure driving time.
+Restrict local SQLite and export access. Purging runs on startup/use, not
+on a wall-clock schedule. Arrange a local purge job separately if real data
+are enabled. The database uses a 30-day cutoff from the start timestamp;
+export copies are not purged by the code.
+
+Before reviewing holdout outcomes, document eligibility, the temporal cutoff
+and the minimum meaningful improvement. Report unique trips and excluded
+crossings. Estimate uncertainty over paired trips if the sample supports it;
+account for repeat-trip clustering where known. Do not collect user or route
+identifiers simply to build another split; that requires separate design
+review. Do not enable correction from synthetic evidence or a single small
+split.
 
 ## Synthetic smoke run
 
 On five fabricated rows (two training, two holdout, one crossing), the CLI
-excluded one crossing. With the temporary test gate of two training trips it
-returned a +45 s correction, with holdout MAE 45 s unadjusted and 5 s adjusted.
-With the default gate of 20 it omitted the adjustment. This is a contrived
-smoke test of arithmetic and time splitting, not evidence of improved ETA.
-
-Run on a locally approved observations file only:
-
-```bash
-uv run python -m scripts.evaluate_eta --input /local/observations.json \
-  --cutoff 2026-01-02T00:00:00Z
-```
+excluded one crossing. With a temporary gate of two training trips it returned
+a +45 s correction, with holdout MAE 45 s unadjusted and 5 s adjusted. With
+the default gate of 20 it omitted the adjustment. This is a contrived smoke
+test of arithmetic and time splitting, not evidence of improved ETA.
