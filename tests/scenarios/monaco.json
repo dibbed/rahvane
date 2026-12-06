@@ -1,0 +1,41 @@
+[
+  {
+    "name": "full",
+    "request": {
+      "origin": {
+        "lat": 43.738293,
+        "lon": 7.424532
+      },
+      "destination": {
+        "lat": 43.731715,
+        "lon": 7.414668
+      }
+    }
+  },
+  {
+    "name": "short",
+    "request": {
+      "origin": {
+        "lat": 43.738293,
+        "lon": 7.424532
+      },
+      "destination": {
+        "lat": 43.738264,
+        "lon": 7.419033
+      }
+    }
+  },
+  {
+    "name": "reverse",
+    "request": {
+      "origin": {
+        "lat": 43.731715,
+        "lon": 7.414668
+      },
+      "destination": {
+        "lat": 43.738293,
+        "lon": 7.424532
+      }
+    }
+  }
+]

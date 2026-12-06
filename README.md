@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The first development slice supports an operator-managed Valhalla instance. Balad and Neshan are disabled pending access and data-use clearance. No comparative accuracy claims have been established.
+The first development slice supports an operator-managed Valhalla instance. Balad and Neshan integrations are not enabled or implemented pending access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
@@ -23,8 +23,10 @@ Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Va
 {"origin":{"lat":36.84,"lon":54.43},"destination":{"lat":36.85,"lon":54.44},"alternates":1}
 ```
 
+Set distance_penalty_s_per_km in the request to apply an optional distance preference. Ranking exposes the component costs; identical coordinate sequences are grouped without deleting provider estimates. The default score is reported ETA, not a calibrated prediction.
+
 The response contains provider estimates in metres and seconds, with GeoJSON-order coordinates (longitude, latitude). Traffic freshness and restriction verification are unknown. Empty results produce a 503 with provider status, not fabricated geometry.
 
-Use a self-hosted Valhalla instance and an appropriate OSM extract. See [feasibility notes](docs/feasibility.md). The public Valhalla demo is not a production dependency. Keep map files outside Git.
+Use a self-hosted Valhalla instance and an appropriate OSM extract. See [feasibility notes](docs/feasibility.md) and [local engine validation](docs/local-engine.md) for graph setup, live checks and measured benchmarks. The public Valhalla demo is not a production dependency. Keep map files outside Git.
 
 This is a local development API, not an internet-facing deployment. Before exposing it, add ingress body limits, rate limits, TLS, and operational monitoring.

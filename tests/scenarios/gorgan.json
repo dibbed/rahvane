@@ -1,0 +1,41 @@
+[
+  {
+    "name": "urban",
+    "request": {
+      "origin": {
+        "lat": 36.84,
+        "lon": 54.43
+      },
+      "destination": {
+        "lat": 36.85,
+        "lon": 54.44
+      }
+    }
+  },
+  {
+    "name": "short",
+    "request": {
+      "origin": {
+        "lat": 36.84,
+        "lon": 54.43
+      },
+      "destination": {
+        "lat": 36.842,
+        "lon": 54.435
+      }
+    }
+  },
+  {
+    "name": "reverse",
+    "request": {
+      "origin": {
+        "lat": 36.85,
+        "lon": 54.44
+      },
+      "destination": {
+        "lat": 36.84,
+        "lon": 54.43
+      }
+    }
+  }
+]
