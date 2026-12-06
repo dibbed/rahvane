@@ -25,6 +25,10 @@ Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Va
 
 Set distance_penalty_s_per_km in the request to apply an optional distance preference. Ranking exposes the component costs; identical coordinate sequences are grouped without deleting provider estimates. The default score is reported ETA, not a calibrated prediction.
 
+Set `compare_geometry: true` to include pairwise geometry comparison in the response. The default is off. Each pair reports a sampled discrete Fréchet distance (metres), sample counts and spacing, and signed ETA and distance differences (right minus left). Sampling targets 50 m spacing with at most 128 points per route; long routes have coarser spacing. Comparison is skipped when there are fewer than two candidates, more than six candidates, more than 20,000 total geometry vertices, or a zero-length geometry.
+
+Fréchet distance measures ordered shape similarity; it is not evidence that two routes use the same directed road edges. Nearby parallel roads, tunnels and bridges may still look similar. Do not use this score to merge routes, infer traffic, or change ranking. Exact geometry grouping remains a separate operation. Road-level matching remains pending.
+
 The response contains provider estimates in metres and seconds, with GeoJSON-order coordinates (longitude, latitude). Traffic freshness and restriction verification are unknown. Empty results produce a 503 with provider status, not fabricated geometry.
 
 Use a self-hosted Valhalla instance and an appropriate OSM extract. See [feasibility notes](docs/feasibility.md) and [local engine validation](docs/local-engine.md) for graph setup, live checks and measured benchmarks. The public Valhalla demo is not a production dependency. Keep map files outside Git.
