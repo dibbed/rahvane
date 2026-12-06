@@ -56,4 +56,29 @@ class RouteProgressTest {
         assertNotNull(tracker.update(fix(36.8413, 3000), 3000, RouteStatus.NEAR_ROUTE))
         assertNull(tracker.update(fix(36.841, 5000), 5000, RouteStatus.NEAR_ROUTE))
     }
+
+    @Test fun crossingHidesCueUntilForwardEvidenceReturns() {
+        val shape = listOf(
+            Coordinate(36.840, 54.428), Coordinate(36.840, 54.432),
+            Coordinate(36.842, 54.430), Coordinate(36.838, 54.430)
+        )
+        val anchors = listOf(
+            steps[0].copy(location = shape[0]),
+            steps[1].copy(location = shape[1]),
+            steps[2].copy(location = shape[3], shapeIndex = 3)
+        )
+        val tracker = RouteProgress(shape, anchors)
+
+        fun at(lon: Double, time: Long) =
+            tracker.update(fix(36.840, time, lon), time, RouteStatus.NEAR_ROUTE)
+
+        assertNull(at(54.4285, 1_000))
+        assertEquals(1, at(54.4289, 3_000)?.index)
+        // The crossing has two nearby projections at very different route distances.
+        assertNull(at(54.4300, 7_000))
+        assertNull(at(54.4307, 10_000))
+        val recovered = at(54.4312, 12_000)
+        assertEquals(1, recovered?.index)
+        assertTrue(recovered!!.remainingM in 65.0..80.0)
+    }
 }

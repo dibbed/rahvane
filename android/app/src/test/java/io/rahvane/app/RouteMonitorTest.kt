@@ -55,4 +55,23 @@ class RouteMonitorTest {
         assertFalse(gate.admit(RouteStatus.OFF_ROUTE, fix(36.841, 54.4315, 30), 30000))
         assertTrue(gate.admit(RouteStatus.OFF_ROUTE, fix(36.841, 54.4315, 50), 50000))
     }
+
+    @Test fun rejoiningClearsDepartureEvidenceBeforeAnotherAttempt() {
+        val monitor = RouteMonitor(shape)
+        val gate = RerouteGate()
+
+        fun observe(lon: Double, seconds: Long): Pair<RouteStatus, Boolean> {
+            val sample = fix(36.842, lon, seconds)
+            val now = seconds * 1_000
+            val status = monitor.update(sample, now)
+            return status to gate.admit(status, sample, now)
+        }
+
+        assertEquals(RouteStatus.UNCERTAIN to false, observe(54.4315, 1))
+        assertEquals(RouteStatus.UNCERTAIN to false, observe(54.4315, 4))
+        assertEquals(RouteStatus.NEAR_ROUTE to false, observe(54.4300, 8))
+        assertEquals(RouteStatus.UNCERTAIN to false, observe(54.4315, 12))
+        assertEquals(RouteStatus.UNCERTAIN to false, observe(54.4315, 15))
+        assertEquals(RouteStatus.OFF_ROUTE to true, observe(54.4315, 18))
+    }
 }
