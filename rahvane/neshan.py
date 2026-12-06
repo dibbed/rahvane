@@ -47,6 +47,35 @@ def decode_polyline(encoded: str, precision: int = 5) -> list[Coordinate]:
     return points
 
 
+def parse_directions(data: dict, request: RouteRequest, received_at: datetime) -> list[Route]:
+    if received_at.utcoffset() is None:
+        raise ValueError("Receipt time must include a timezone")
+    try:
+        candidates = data["routes"]
+        if not isinstance(candidates, list):
+            raise ProviderError("invalid_response")
+        if not candidates:
+            raise ProviderError("no_route")
+        routes = []
+        # Neshan accepts a boolean alternative flag, not an exact route count.
+        for candidate in candidates[: request.alternates + 1]:
+            legs = candidate["legs"]
+            if not isinstance(legs, list) or len(legs) != 1:
+                raise ProviderError("invalid_response")
+            route = Route(
+                provider="neshan",
+                duration_s=legs[0]["duration"]["value"],
+                distance_m=legs[0]["distance"]["value"],
+                geometry=decode_polyline(candidate["overview_polyline"]["points"]),
+                received_at=received_at,
+            )
+            validate_route(route, request)
+            routes.append(route)
+        return routes
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ProviderError("invalid_response") from exc
+
+
 class Neshan:
     """Contract-tested adapter; not registered with the application."""
 
@@ -87,28 +116,7 @@ class Neshan:
                         raise ProviderError("invalid_response")
                 data = json.loads(body)
 
-            candidates = data["routes"]
-            if not isinstance(candidates, list):
-                raise ProviderError("invalid_response")
-            if not candidates:
-                raise ProviderError("no_route")
-            routes = []
-            received_at = datetime.now(UTC)
-            # Neshan accepts a boolean alternative flag, not an exact route count.
-            for candidate in candidates[: request.alternates + 1]:
-                legs = candidate["legs"]
-                if not isinstance(legs, list) or len(legs) != 1:
-                    raise ProviderError("invalid_response")
-                route = Route(
-                    provider=self.name,
-                    duration_s=legs[0]["duration"]["value"],
-                    distance_m=legs[0]["distance"]["value"],
-                    geometry=decode_polyline(candidate["overview_polyline"]["points"]),
-                    received_at=received_at,
-                )
-                validate_route(route, request)
-                routes.append(route)
-            return routes
+            return parse_directions(data, request, datetime.now(UTC))
         except httpx.TimeoutException as exc:
             raise ProviderError("timeout") from exc
         except httpx.RequestError as exc:
