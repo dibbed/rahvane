@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The first development slice supports an operator-managed Valhalla instance. Balad and Neshan integrations are not enabled or implemented pending access and data-use clearance. No comparative accuracy claims have been established.
+The first development slice supports an operator-managed Valhalla instance. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
