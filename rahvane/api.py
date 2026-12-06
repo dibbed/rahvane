@@ -1,18 +1,23 @@
 import os
 import secrets
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from rahvane.evaluation import Observation
 from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
+from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
 
 
 def create_app(
-    *, token: str | None = None, valhalla_url: str | None = None, places_path: str | None = None
+    *, token: str | None = None, valhalla_url: str | None = None,
+    places_path: str | None = None, trips_path: str | None = None
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -25,6 +30,7 @@ def create_app(
             providers = [Valhalla(client, valhalla_url)] if valhalla_url else []
             app.state.router = Router(providers)
             app.state.places = PlaceIndex.load(places_path) if places_path else None
+            app.state.trips = TripStore(Path(trips_path)) if trips_path else None
             yield
 
     app = FastAPI(title="Rahvane", lifespan=lifespan)
@@ -56,6 +62,44 @@ def create_app(
             raise HTTPException(503, "Place index is not configured")
         return PlaceResult(places=index.search(body.query, body.limit))
 
+    def trip_store(request: Request) -> TripStore:
+        if request.app.state.trips is None:
+            raise HTTPException(503, "Trip recording is not enabled")
+        return request.app.state.trips
+
+    @app.post("/v1/trips", status_code=201, response_model=TripHandle,
+              dependencies=[Depends(authorize)])
+    def start_trip(body: StartTrip, request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return trip_store(request).start(body, datetime.now(UTC))
+        except OverflowError as exc:
+            raise HTTPException(503, "Trip storage limit reached") from exc
+
+    @app.post("/v1/trips/{trip_id}/complete", response_model=Observation | None,
+              dependencies=[Depends(authorize)])
+    def complete_trip(
+        trip_id: str, body: Completion, request: Request, response: Response,
+        trip_token: Annotated[str, Header(alias="X-Trip-Token", max_length=128)],
+    ):
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return trip_store(request).complete(trip_id, trip_token, body, datetime.now(UTC))
+        except KeyError as exc:
+            raise HTTPException(404, "Trip not found") from exc
+        except ValueError as exc:
+            raise HTTPException(409, "Trip cannot be completed") from exc
+
+    @app.delete("/v1/trips/{trip_id}", status_code=204, dependencies=[Depends(authorize)])
+    def delete_trip(
+        trip_id: str, request: Request,
+        trip_token: Annotated[str, Header(alias="X-Trip-Token", max_length=128)],
+    ):
+        try:
+            trip_store(request).delete(trip_id, trip_token, datetime.now(UTC))
+        except KeyError as exc:
+            raise HTTPException(404, "Trip not found") from exc
+
     return app
 
 
@@ -63,4 +107,5 @@ app = create_app(
     token=os.getenv("RAHVANE_ACCESS_TOKEN"),
     valhalla_url=os.getenv("VALHALLA_URL"),
     places_path=os.getenv("RAHVANE_PLACES_PATH"),
+    trips_path=os.getenv("RAHVANE_TRIPS_PATH"),
 )
