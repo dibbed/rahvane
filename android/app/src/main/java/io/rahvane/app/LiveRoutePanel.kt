@@ -31,6 +31,10 @@ fun LiveRoutePanel(
     val context = LocalContext.current
     val monitor = remember(route) { RouteMonitor(route.geometry) }
     val gate = remember { RerouteGate() }
+    val progress = remember(route) { RouteProgress(route.geometry, route.maneuvers) }
+    var cue by remember(route) { mutableStateOf<NextCue?>(null) }
+    var spokenStep by remember(route) { mutableStateOf<Int?>(null) }
+    var warnedOutside by remember(route) { mutableStateOf(false) }
     var status by remember(route) { mutableStateOf(RouteStatus.UNCERTAIN) }
     var accepted by remember(route) { mutableStateOf<GpsFix?>(null) }
     var autoReroute by remember { mutableStateOf(false) }
@@ -45,6 +49,8 @@ fun LiveRoutePanel(
         val sample = fix
         if (sample == null) {
             monitor.resetEvidence()
+            progress.reset()
+            cue = null
             status = RouteStatus.UNCERTAIN
             accepted = null
             onMarker(null)
@@ -52,10 +58,13 @@ fun LiveRoutePanel(
         }
         val now = SystemClock.elapsedRealtime()
         status = monitor.update(sample, now)
+        cue = progress.update(sample, now, status)
         accepted = sample.takeIf { freshFix(it, now) }
         onMarker(accepted?.point)
         delay((10_001L - (now - sample.elapsedMs)).coerceIn(0L, 10_001L))
         monitor.resetEvidence()
+        progress.reset()
+        cue = null
         status = RouteStatus.UNCERTAIN
         accepted = null
         onMarker(null)
@@ -103,7 +112,7 @@ fun LiveRoutePanel(
                         } else null
                         voiceReady = voice != null && tts?.setVoice(voice) == TextToSpeech.SUCCESS
                         speaker = if (voiceReady) tts else null
-                        voiceMessage = if (voiceReady) "هشدار صوتی فارسی فعال است."
+                        voiceMessage = if (voiceReady) "صدای فارسی آفلاین فعال است."
                             else "صدای فارسی آفلاین در دستگاه در دسترس نیست."
                     }
                 }
@@ -118,11 +127,26 @@ fun LiveRoutePanel(
         }
     }
 
-    LaunchedEffect(status, voiceReady) {
-        if (status == RouteStatus.OFF_ROUTE && voiceReady) {
-            speaker?.speak("احتمال خروج از مسیر", TextToSpeech.QUEUE_FLUSH, null, "off-route")
+    LaunchedEffect(status, voiceReady, cue) {
+        val next = cue
+        if (!voiceReady) return@LaunchedEffect
+        if (status == RouteStatus.OFF_ROUTE) {
+            if (!warnedOutside) {
+                speaker?.speak("احتمال خروج از مسیر", TextToSpeech.QUEUE_FLUSH, null, "off-route")
+                warnedOutside = true
+            }
         } else {
-            speaker?.stop()
+            warnedOutside = false
+            if (status != RouteStatus.NEAR_ROUTE || next == null) {
+                speaker?.stop()
+            } else if (next.index != spokenStep && next.remainingM in 70.0..180.0 &&
+                next.maneuver.kind !in listOf("depart", "arrive", "new name") &&
+                maneuverLabel(next.maneuver) != "دستور این مرحله قابل نمایش نیست") {
+                val metres = (next.remainingM / 10).toInt() * 10
+                speaker?.speak("حدود $metres متر دیگر، " + maneuverLabel(next.maneuver),
+                    TextToSpeech.QUEUE_FLUSH, null, "step-" + next.index)
+                spokenStep = next.index
+            }
         }
     }
 
@@ -135,13 +159,17 @@ fun LiveRoutePanel(
         }, modifier = Modifier.testTag("live-status"), style = MaterialTheme.typography.titleMedium)
         if (gpsMessage.isNotBlank()) Text(gpsMessage)
         Text("این قابلیت هنوز برای راهنمایی حین رانندگی اعتبارسنجی نشده است.")
+        cue?.let { next ->
+            Text("مرحله بعدی احتمالی: " + maneuverLabel(next.maneuver), style = MaterialTheme.typography.titleMedium)
+            Text(String.format(Locale.US, "حدود %.0f متر روی مسیر", next.remainingM))
+        }
         Row {
             Checkbox(checked = autoReroute, enabled = request == null, onCheckedChange = { autoReroute = it })
             Text("بازدرخواست خودکار مسیر؛ موقعیت فعلی برای سرور ارسال می‌شود.", modifier = Modifier.weight(1f))
         }
         Row {
             Checkbox(checked = voiceEnabled, onCheckedChange = { voiceEnabled = it })
-            Text("هشدار صوتی خروج از مسیر با صدای آفلاین فارسی", modifier = Modifier.weight(1f))
+            Text("راهنمای صوتی آزمایشی و هشدار خروج از مسیر با صدای آفلاین فارسی", modifier = Modifier.weight(1f))
         }
         if (voiceEnabled) Text(voiceMessage)
         if (request != null) {
