@@ -76,3 +76,24 @@ export async function fetchRoutes(
   if (!validResult(data)) throw new RouteError(502);
   return data;
 }
+
+
+export type Place = { name: string; kind: "point" | "road"; point: Point };
+
+export async function fetchPlaces(query: string, token: string, signal: AbortSignal): Promise<Place[]> {
+  const response = await fetch("/v1/places/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ query, limit: 8 }),
+    credentials: "omit", cache: "no-store", redirect: "error", signal,
+  });
+  if (!response.ok) throw new RouteError(response.status);
+  const data = await response.json();
+  if (data?.source !== "openstreetmap" || !Array.isArray(data.places) || data.places.length > 8 ||
+      !data.places.every((p: Place) => p && typeof p.name === "string" && p.name.length > 0 &&
+        p.name.length <= 200 && (p.kind === "point" || p.kind === "road") &&
+        p.point && validCoordinate([p.point.lon, p.point.lat]))) {
+    throw new RouteError(502);
+  }
+  return data.places;
+}

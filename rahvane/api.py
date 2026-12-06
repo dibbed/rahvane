@@ -7,10 +7,13 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 
 
-def create_app(*, token: str | None = None, valhalla_url: str | None = None) -> FastAPI:
+def create_app(
+    *, token: str | None = None, valhalla_url: str | None = None, places_path: str | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(
@@ -21,6 +24,7 @@ def create_app(*, token: str | None = None, valhalla_url: str | None = None) -> 
         ) as client:
             providers = [Valhalla(client, valhalla_url)] if valhalla_url else []
             app.state.router = Router(providers)
+            app.state.places = PlaceIndex.load(places_path) if places_path else None
             yield
 
     app = FastAPI(title="Rahvane", lifespan=lifespan)
@@ -45,10 +49,18 @@ def create_app(*, token: str | None = None, valhalla_url: str | None = None) -> 
             raise HTTPException(503, detail=result.model_dump(mode="json"))
         return result
 
+    @app.post("/v1/places/search", response_model=PlaceResult, dependencies=[Depends(authorize)])
+    async def search_places(body: PlaceQuery, request: Request):
+        index = request.app.state.places
+        if index is None:
+            raise HTTPException(503, "Place index is not configured")
+        return PlaceResult(places=index.search(body.query, body.limit))
+
     return app
 
 
 app = create_app(
     token=os.getenv("RAHVANE_ACCESS_TOKEN"),
     valhalla_url=os.getenv("VALHALLA_URL"),
+    places_path=os.getenv("RAHVANE_PLACES_PATH"),
 )

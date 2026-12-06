@@ -1,0 +1,96 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from rahvane.api import create_app
+from rahvane.places import PlaceIndex, normalize_name
+
+PLACES = [
+    {"name": "بیمارستان امام", "aliases": ["بيمارستان امام"], "point": {"lat": 36.84, "lon": 54.43}},
+    {"name": "پارک شهر", "aliases": ["City Park"], "point": {"lat": 36.85, "lon": 54.44}},
+    {"name": "پارک شهر جدید", "aliases": [], "point": {"lat": 36.86, "lon": 54.44}},
+]
+
+
+def test_normalization():
+    assert normalize_name("  كوي‌ شماره ۱۲  ") == "کوی شماره 12"
+    assert normalize_name("بِيمارستان") == "بیمارستان"
+
+
+def test_exact_name_first_and_alias():
+    index = PlaceIndex(PLACES)
+    assert [p.name for p in index.search("پارك شهر", 2)] == ["پارک شهر", "پارک شهر جدید"]
+    assert index.search("CITY park", 5)[0].name == "پارک شهر"
+    assert index.search("نام ناشناخته", 5) == []
+
+
+@pytest.mark.parametrize("query", [" ", "‌", "x", "a" * 121])
+def test_query_bounds(query):
+    with pytest.raises(ValueError):
+        PlaceIndex(PLACES).search(query, 5)
+
+
+def test_api_is_authenticated_and_returns_coordinates(tmp_path):
+    path = tmp_path / "places.json"
+    path.write_text(json.dumps(PLACES), encoding="utf-8")
+
+    async def run():
+        app = create_app(token="test", places_path=str(path))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            body = {"query": "پارك شهر", "limit": 1}
+            assert (await client.post("/v1/places/search", json=body)).status_code == 401
+            headers = {"Authorization": "Bearer test"}
+            response = await client.post("/v1/places/search", json=body, headers=headers)
+            assert response.status_code == 200
+            assert response.json()["source"] == "openstreetmap"
+            assert response.json()["places"][0]["point"] == {"lat": 36.85, "lon": 54.44}
+            assert (await client.post("/v1/places/search", json={"query": "x"},
+                                      headers=headers)).status_code == 422
+
+    asyncio.run(run())
+
+
+def test_unconfigured_index_is_unavailable():
+    async def run():
+        app = create_app(token="test")
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            response = await client.post("/v1/places/search", json={"query": "پارک"},
+                                         headers={"Authorization": "Bearer test"})
+            assert response.status_code == 503
+
+    asyncio.run(run())
+
+
+def test_builder_preserves_road_point_and_aliases(tmp_path):
+    from scripts.build_places import build_index
+
+    points = tmp_path / "points.geojson"
+    roads = tmp_path / "roads.geojson"
+    points.write_text(json.dumps({
+        "type": "FeatureCollection", "features": [{
+            "type": "Feature", "properties": {"name": "City Park", "name:fa": "پارک شهر"},
+            "geometry": {"type": "Point", "coordinates": [54.44, 36.85]},
+        }],
+    }), encoding="utf-8")
+    roads.write_text(json.dumps({
+        "type": "FeatureCollection", "features": [{
+            "type": "Feature", "properties": {"name": "خیابان جامی"},
+            "geometry": {"type": "LineString", "coordinates": [
+                [54.43, 36.84], [54.44, 36.85], [54.45, 36.86],
+            ]},
+        }],
+    }), encoding="utf-8")
+    park, road = build_index(points, roads)
+    assert park.name == "پارک شهر"
+    assert park.aliases == ("City Park",)
+    assert road.kind == "road"
+    assert road.point.lat == 36.85
+    assert road.point.lon == 54.44

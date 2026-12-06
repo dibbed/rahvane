@@ -89,3 +89,44 @@ test("live Gorgan route via the local API", async ({ page }) => {
   expect(errors).toEqual([]);
   expect(mapErrors).toEqual([]);
 });
+
+
+test("selects a Persian place result on a phone-sized screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/v1/places/search", async (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer test-token");
+    expect(route.request().postDataJSON().query).toBe("پارک شهر");
+    await route.fulfill({ json: { source: "openstreetmap", places: [
+      { name: "پارک شهر", aliases: [], kind: "point", point: { lat: 36.85, lon: 54.44 } },
+    ] } });
+  });
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByLabel("جستجوی مکان", { exact: true }).fill("پارک شهر");
+  await page.getByRole("button", { name: "جستجو", exact: true }).click();
+  await page.getByRole("button", { name: /پارک شهر/ }).click();
+  await expect(page.getByLabel("مبدا", { exact: true })).toHaveValue("36.85000, 54.44000");
+  await expect(page.getByRole("button", { name: "انتخاب مقصد روی نقشه" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+
+test("live Persian place search and route on a phone viewport", async ({ page }) => {
+  test.skip(!process.env.RAHVANE_WEB_TEST_TOKEN, "Local Gorgan index and backend required");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill(process.env.RAHVANE_WEB_TEST_TOKEN!);
+  await page.getByRole("button", { name: "انتخاب مقصد روی نقشه" }).click();
+  await page.getByLabel("جستجوی مکان", { exact: true }).fill("خيابان جامي");
+  await page.getByRole("button", { name: "جستجو", exact: true }).click();
+  await expect(page.locator(".place-result").first()).toContainText("خیابان جامی");
+  await page.locator(".place-result").first().click();
+  await expect(page.getByLabel("مقصد", { exact: true })).toHaveValue("36.85316, 54.44147");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect.poll(() => page.locator(".route-card").count(), { timeout: 15000 }).toBeGreaterThanOrEqual(1);
+  await expect(page.locator(".provider")).toContainText("valhalla");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.RAHVANE_WEB_SCREENSHOT) {
+    await page.screenshot({ path: "test-results/live-place-mobile.png", fullPage: true });
+  }
+});
