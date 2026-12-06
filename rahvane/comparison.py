@@ -14,6 +14,7 @@ EARTH_RADIUS_M = 6_371_008.8
 TARGET_SPACING_M = 50
 MAX_SAMPLES = 128
 MAX_CANDIDATES = 6
+MAX_TOTAL_VERTICES = 20_000
 
 Vector = tuple[float, float, float]
 
@@ -32,7 +33,7 @@ class RoutePair(BaseModel):
 
 class Comparison(BaseModel):
     method: Literal["sampled_discrete_frechet"] = "sampled_discrete_frechet"
-    status: Literal["ok", "insufficient_routes", "candidate_limit", "invalid_geometry"]
+    status: Literal["ok", "insufficient_routes", "candidate_limit", "geometry_limit", "invalid_geometry"]
     pairs: list[RoutePair] = Field(default_factory=list)
 
 
@@ -93,6 +94,8 @@ def compare_routes(routes: list[Route]) -> Comparison:
         return Comparison(status="insufficient_routes")
     if len(routes) > MAX_CANDIDATES:
         return Comparison(status="candidate_limit")
+    if sum(len(route.geometry) for route in routes) > MAX_TOTAL_VERTICES:
+        return Comparison(status="geometry_limit")
     try:
         samples = [sample_geometry(route.geometry) for route in routes]
     except ValueError:
