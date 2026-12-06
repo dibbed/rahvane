@@ -27,7 +27,7 @@ Set distance_penalty_s_per_km in the request to apply an optional distance prefe
 
 Set `compare_geometry: true` to include pairwise geometry comparison in the response. The default is off. Each pair reports a sampled discrete Fréchet distance (metres), sample counts and spacing, and signed ETA and distance differences (right minus left). Sampling targets 50 m spacing with at most 128 points per route; long routes have coarser spacing. Comparison is skipped when there are fewer than two candidates, more than six candidates, more than 20,000 total geometry vertices, or a zero-length geometry.
 
-Fréchet distance measures ordered shape similarity; it is not evidence that two routes use the same directed road edges. Nearby parallel roads, tunnels and bridges may still look similar. Do not use this score to merge routes, infer traffic, or change ranking. Exact geometry grouping remains a separate operation. Road-level matching remains pending.
+Fréchet distance measures ordered shape similarity; it is not evidence that two routes use the same directed road edges. Nearby parallel roads, tunnels and bridges may still look similar. Do not use this score to merge routes, infer traffic, or change ranking. Exact geometry grouping remains a separate operation. Exact edge-walk checks on the independent graph are documented in [directed edge overlap](docs/edge-overlap.md); matching external shapes remains pending.
 
 The response contains provider estimates in metres and seconds, with GeoJSON-order coordinates (longitude, latitude). Traffic freshness and restriction verification are unknown. Empty results produce a 503 with provider status, not fabricated geometry.
 
@@ -45,3 +45,9 @@ uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-1
 ```
 
 See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. No travel data is collected by the API, and evaluation does not change live routing.
+
+## Web client
+
+The local Persian route planner uses React, TypeScript and MapLibre. See [web setup](docs/web.md) for running it against the authenticated backend, preparing local OSM linework and browser tests. External providers remain disabled.
+
+For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
