@@ -6,13 +6,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class EdgeSpan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
     edge_id: int = Field(ge=0, le=2**64 - 1, strict=True)
-    length_m: float = Field(gt=0, le=1_000_000, strict=True)
+    length_m: float = Field(ge=0.001, le=1_000_000, strict=True)
     start: float = Field(default=0, ge=0, le=1, strict=True)
     end: float = Field(default=1, ge=0, le=1, strict=True)
 
     @model_validator(mode="after")
     def ordered_span(self):
-        if self.start >= self.end:
+        if self.end - self.start < 1e-12:
             raise ValueError("Edge span must follow the directed edge")
         return self
 
