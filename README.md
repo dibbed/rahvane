@@ -12,7 +12,7 @@ Python 3.12+ and uv are required.
 uv sync --locked
 uv run pytest -q
 uv run ruff check .
-uv run uvicorn rahvane.api:app --host 127.0.0.1
+uv run uvicorn rahvane.api:app --host 127.0.0.1 --no-access-log
 ```
 
 Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Valhalla server with a built routing graph. Export these variables in the shell before starting the API. The example environment file is documentation, not automatically loaded.
@@ -55,3 +55,19 @@ For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
 ## Opt-in evaluation
 
 See [trip recording](docs/trips.md) for the disabled-by-default local timing store and export. See [API limits](docs/security.md) for local security boundaries.
+
+
+### Container smoke test
+
+Run `bash scripts/docker_smoke.sh` from the repository root on Linux with
+Docker and curl installed. It builds and starts the API with a synthetic
+read-only map on loopback, checks non-root execution and bearer authorization,
+and verifies request URLs are not written to the default container logs.
+The fixture has no routing engine and does not cover live routes.
+
+`/health` reports process liveness. `/ready` returns 503 when no Valhalla
+instance is configured or its non-verbose `/status` response is unavailable
+or invalid. Probes are time- and size-bounded, with only one active per API
+process. A successful response does **not** qualify the graph or prove a
+route can be calculated. Restrict probe access to internal monitoring at the
+ingress and use the graph qualification check before serving routes.
