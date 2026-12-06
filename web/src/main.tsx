@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { fetchRoutes, parsePoint, RouteError, type Point, type RouteResult } from "./api";
 import { RouteMap } from "./RouteMap";
+import { PlaceSearch } from "./PlaceSearch";
 import "./style.css";
 
 const fa = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
@@ -90,6 +91,10 @@ function App() {
       <section className="planner">
         <h2>برنامه‌ریزی مسیر</h2>
         <p className="muted">مختصات را وارد کنید یا نقطه‌ای روی نقشه بزنید.</p>
+        <label htmlFor="token" className="field">توکن بک‌اند
+          <input id="token" type="password" dir="ltr" autoComplete="off" value={token} onChange={(e) => { clearResult(); setToken(e.target.value); }} />
+        </label>
+        <PlaceSearch token={token} target={pick} onChoose={choosePoint} />
         <form onSubmit={submit}>
           <div className="point-row">
             <span className="point-dot start" />
@@ -111,9 +116,6 @@ function App() {
               <option value={0}>کمترین زمان اعلام‌شده</option>
               <option value={60}>تعادل زمان و فاصله (۶۰ ثانیه / کیلومتر)</option>
             </select>
-          </label>
-          <label htmlFor="token" className="field">توکن بک‌اند
-            <input id="token" type="password" dir="ltr" autoComplete="off" value={token} onChange={(e) => { clearResult(); setToken(e.target.value); }} />
           </label>
           <button type="submit" className="primary" disabled={pending}>{pending ? "در حال یافتن مسیر…" : "مقایسه مسیرها"}</button>
         </form>

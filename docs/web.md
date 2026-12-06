@@ -1,6 +1,6 @@
 # Local web client
 
-The React and TypeScript client uses MapLibre GL JS for a local route-planning interface. It displays the backend's ranked candidates, distances, uncalibrated ETA, score and provider status. Users can enter latitude and longitude (including Persian digits) or select points on the map. Route selection is separate from route ranking.
+The React and TypeScript client uses MapLibre GL JS for a local route-planning interface. It displays the backend's ranked candidates, distances, uncalibrated ETA, score and provider status. Users can enter latitude and longitude (including Persian digits) or select points on the map. Route selection is separate from route ranking. Named-place search uses an optional independent OSM index; see [place search](places.md).
 
 ## Run
 
@@ -42,4 +42,4 @@ On 2026-12-06 the live browser test reached the local FastAPI service, received 
 
 ## Limits
 
-Place search, calibrated ETA, provider activation, comparative traffic freshness, road-level verification, GPS navigation and public deployment are not implemented in the web client. The initial local map has no road labels or POI search. Production reverse-proxy, TLS, authentication lifecycle, limits, monitoring and accessibility testing remain separate work. The map bundle still triggers a size warning; measure load performance before optimizing it.
+Full address and house-number geocoding, calibrated ETA, provider activation, comparative traffic freshness, road-level verification, GPS navigation and public deployment are not implemented in the web client. The initial local map has no road labels or complete POI coverage. Production reverse-proxy, TLS, authentication lifecycle, limits, monitoring and accessibility testing remain separate work. The map bundle still triggers a size warning; measure load performance before optimizing it.
