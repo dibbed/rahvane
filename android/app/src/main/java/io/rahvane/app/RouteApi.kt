@@ -12,7 +12,7 @@ data class Coordinate(val lat: Double, val lon: Double) {
 }
 
 data class Place(val name: String, val kind: String, val point: Coordinate)
-data class Route(val provider: String, val distance: Double, val duration: Double, val geometry: List<Coordinate>)
+data class Route(val provider: String, val distance: Double, val duration: Double, val geometry: List<Coordinate>, val maneuvers: List<Maneuver> = emptyList())
 data class RankedRoute(val index: Int, val cost: Double)
 data class Plan(val routes: List<Route>, val ranking: List<RankedRoute>)
 
@@ -64,7 +64,7 @@ fun parsePlan(payload: JSONObject): Plan {
                 val pair = shape.getJSONArray(j)
                 require(pair.length() == 2 && pair.get(0) is Number && pair.get(1) is Number)
                 Coordinate(pair.getDouble(1), pair.getDouble(0))
-            })
+            }, parseManeuvers(route.optJSONObject("guidance")))
     }
     val rawScores = payload.getJSONObject("ranking").getJSONArray("scores")
     require(rawScores.length() == routes.size)
@@ -114,7 +114,7 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
         require(origin != destination && penalty in 0..300)
         return parsePlan(request("/v1/routes", JSONObject().put("origin", origin.json())
             .put("destination", destination.json()).put("alternates", 2)
-            .put("distance_penalty_s_per_km", penalty)))
+            .put("distance_penalty_s_per_km", penalty).put("include_guidance", true)))
     }
 
     fun roads(): String {
