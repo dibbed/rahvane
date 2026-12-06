@@ -12,6 +12,26 @@ uv pip install --python "$work/engine/bin/python" --require-hashes --no-deps --o
 "$work/engine/bin/valhalla_build_config" --mjolnir-tile-dir "$work/tiles" --mjolnir-tile-extract "$work/tiles.tar" --mjolnir-admin "$work/admin.sqlite" --mjolnir-timezone "$work/timezone.sqlite" --mjolnir-concurrency 2 --httpd-service-listen tcp://127.0.0.1:18002 > "$work/valhalla.json"
 native="$work/engine/lib/python3.12/site-packages/valhalla/bin"
 "$native/valhalla_build_tiles" -j 2 -c "$work/valhalla.json" "$work/monaco.osm.pbf" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
+if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
+  # Never manipulate networking outside the single hosted CI emulator.
+  [[ "${GITHUB_ACTIONS:-}" == true ]]
+  mapfile -t serials < <(adb devices | awk 'NR > 1 && $2 == "device" {print $1}')
+  [[ ${#serials[@]} == 1 && "${serials[0]}" == emulator-* ]]
+  export ANDROID_SERIAL="${serials[0]}"
+  fixture="$work/offline-fixture"
+  mkdir -p "$fixture"
+  cp -R "$work/tiles" "$fixture/tiles"
+  cp "$work/valhalla.json" "$fixture/config.json"
+  export RAHVANE_OFFLINE_FIXTURE="$fixture"
+  adb shell cmd connectivity airplane-mode enable
+  adb shell svc wifi disable
+  adb shell svc data disable
+  cd android
+  bash gradlew --no-daemon :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineRoutingTest
+  exit
+fi
+
 osmium tags-filter "$work/monaco.osm.pbf" n/name n/name:fa n/name:en -o "$work/named-nodes.osm.pbf" --overwrite
 osmium export "$work/named-nodes.osm.pbf" --geometry-types=point -f geojson -o "$work/named-nodes.geojson" --overwrite
 bash scripts/prepare_web_map.sh "$work/monaco.osm.pbf" "$work/roads.geojson"
