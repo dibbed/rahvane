@@ -34,3 +34,14 @@ The response contains provider estimates in metres and seconds, with GeoJSON-ord
 Use a self-hosted Valhalla instance and an appropriate OSM extract. See [feasibility notes](docs/feasibility.md) and [local engine validation](docs/local-engine.md) for graph setup, live checks and measured benchmarks. The public Valhalla demo is not a production dependency. Keep map files outside Git.
 
 This is a local development API, not an internet-facing deployment. Before exposing it, add ingress body limits, rate limits, TLS, and operational monitoring.
+
+
+## Offline ETA evaluation
+
+Run the experimental median-bias baseline on lawfully obtained, consented observations:
+
+```sh
+uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-10T00:00:00Z
+```
+
+See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. No travel data is collected by the API, and evaluation does not change live routing.
