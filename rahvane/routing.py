@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Protocol
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rahvane.comparison import Comparison, compare_routes
 from rahvane.ranking import Ranking, rank_routes
 
 
@@ -21,6 +22,7 @@ class RouteRequest(BaseModel):
     origin: Point
     destination: Point
     alternates: int = Field(default=1, ge=0, le=2, strict=True)
+    compare_geometry: bool = Field(default=False, strict=True)
     distance_penalty_s_per_km: float = Field(default=0, ge=0, le=300, strict=True)
 
     @model_validator(mode="after")
@@ -59,6 +61,7 @@ class RouteResult(BaseModel):
     routes: list[Route]
     providers: list[ProviderResult]
     ranking: Ranking
+    comparison: Comparison | None = None
 
 
 class ProviderError(Exception):
@@ -193,5 +196,6 @@ class Router:
         return RouteResult(
             routes=routes,
             ranking=rank_routes(routes, request.distance_penalty_s_per_km),
+            comparison=compare_routes(routes) if request.compare_geometry else None,
             providers=[result for _, result in results],
         )
