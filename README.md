@@ -33,7 +33,7 @@ The response contains provider estimates in metres and seconds, with GeoJSON-ord
 
 Use a self-hosted Valhalla instance and an appropriate OSM extract. See [feasibility notes](docs/feasibility.md) and [local engine validation](docs/local-engine.md) for graph setup, live checks and measured benchmarks. The public Valhalla demo is not a production dependency. Keep map files outside Git.
 
-This is a local development API, not an internet-facing deployment. Before exposing it, add ingress body limits, rate limits, TLS, and operational monitoring.
+This is a local development API, not an internet-facing deployment. Local requests are bounded to 16 KiB and a per-process token bucket of 120 requests/minute. Before exposing it, add a TLS ingress, distributed rate limits, authenticated user accounts and operational monitoring.
 
 
 ## Offline ETA evaluation
@@ -51,3 +51,7 @@ See [evaluation protocol](docs/eta-evaluation.md) for the observation format and
 The local Persian route planner uses React, TypeScript and MapLibre. See [web setup](docs/web.md) for running it against the authenticated backend, preparing local OSM linework and browser tests. External providers remain disabled.
 
 For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
+
+## Opt-in evaluation
+
+See [trip recording](docs/trips.md) for the disabled-by-default local timing store and export. See [API limits](docs/security.md) for local security boundaries.

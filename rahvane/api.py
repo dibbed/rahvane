@@ -7,9 +7,12 @@ from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from rahvane.evaluation import Observation
+from rahvane.limits import ApiLimits
 from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
@@ -17,7 +20,8 @@ from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
 
 def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
-    places_path: str | None = None, trips_path: str | None = None
+    places_path: str | None = None, trips_path: str | None = None,
+    max_body_bytes: int = 16_384, requests_per_minute: int = 120
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -34,6 +38,14 @@ def create_app(
             yield
 
     app = FastAPI(title="Rahvane", lifespan=lifespan)
+    app.add_middleware(
+        ApiLimits, max_body_bytes=max_body_bytes, requests_per_minute=requests_per_minute
+    )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _exc: RequestValidationError):
+        return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
     bearer = HTTPBearer(auto_error=False)
 
     def authorize(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
