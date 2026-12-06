@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import secrets
@@ -59,6 +60,27 @@ def load_roads(path: str) -> bytes:
     return body
 
 
+async def valhalla_available(client: httpx.AsyncClient, url: str) -> bool:
+    body = bytearray()
+    try:
+        async with asyncio.timeout(1), client.stream("GET", url) as response:
+            if response.status_code != 200:
+                return False
+            async for chunk in response.aiter_bytes(chunk_size=8193):
+                if len(body) + len(chunk) > 8192:
+                    return False
+                body.extend(chunk)
+        status = json.loads(body)
+    except (TimeoutError, httpx.HTTPError, ValueError):
+        return False
+
+    if not isinstance(status, dict):
+        return False
+    version = status.get("version")
+    modified = status.get("tileset_last_modified")
+    return isinstance(version, str) and bool(version.strip()) and type(modified) is int and modified > 0
+
+
 def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
@@ -75,6 +97,8 @@ def create_app(
         ) as client:
             providers = [Valhalla(client, valhalla_url, guidance_country=guidance_country)] if valhalla_url else []
             app.state.router = Router(providers)
+            app.state.valhalla_client = client
+            app.state.readiness_probe = asyncio.Lock()
             app.state.places = PlaceIndex.load(places_path) if places_path else None
             app.state.trips = TripStore(Path(trips_path)) if trips_path else None
             app.state.roads = load_roads(roads_path) if roads_path else None
@@ -102,6 +126,21 @@ def create_app(
     @app.get("/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/ready", include_in_schema=False)
+    async def ready(request: Request):
+        available = False
+        probe = request.app.state.readiness_probe
+        if valhalla_url and not probe.locked():
+            async with probe:
+                available = await valhalla_available(
+                    request.app.state.valhalla_client, valhalla_url.rstrip("/") + "/status"
+                )
+        return JSONResponse(
+            {"status": "ready" if available else "not ready"},
+            status_code=200 if available else 503,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/v1/routes", response_model=RouteResult, dependencies=[Depends(authorize)])
     async def routes(body: RouteRequest, request: Request):
