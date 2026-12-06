@@ -99,3 +99,23 @@ def test_does_not_follow_redirect_with_key():
                 await neshan.Neshan(client, "fixture-key").routes(REQUEST)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"routes": []}, "no_route"),
+        ({"routes": [{"legs": []}]}, "invalid_response"),
+        ({"routes": "not-a-list"}, "invalid_response"),
+    ],
+)
+def test_invalid_or_empty_provider_payload(body, status):
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body))
+        ) as client:
+            with pytest.raises(ProviderError) as exc:
+                await neshan.Neshan(client, "fixture-key").routes(REQUEST)
+            assert exc.value.status == status
+
+    asyncio.run(run())
