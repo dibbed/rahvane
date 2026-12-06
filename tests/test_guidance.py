@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from rahvane.routing import RouteRequest, Router, Valhalla
+from rahvane.routing import Router, RouteRequest, Valhalla
 
 ORIGIN = {"lat": 36.84, "lon": 54.43}
 DESTINATION = {"lat": 36.85, "lon": 54.44}
