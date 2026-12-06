@@ -1,5 +1,7 @@
 # Directed edge overlap
 
+The Gorgan measurements below use the original graph, now superseded by the [corrected administrative graph](local-engine.md). Edge IDs and results are snapshot-specific; these checks have not been repeated on the corrected graph.
+
 The geometry comparison in the routing response is independent of the road graph. This module instead compares two routes that have already been matched to the same directed graph snapshot.
 
 Each edge span contains the directed edge ID, full edge length in metres and the fractional start and end along its direction. Use the same graph snapshot identifier and canonical edge lengths on both sides. Opposite directions and parallel edges must have distinct IDs. Snapshot IDs are supplied by the caller; this module cannot authenticate their provenance.
