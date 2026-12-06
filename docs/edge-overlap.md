@@ -9,3 +9,31 @@ For every directed edge, merge overlapping intervals, then calculate the interse
 Valhalla's [trace serializer](https://github.com/valhalla/valhalla/blob/master/src/tyr/trace_serializer.cc) exposes edge IDs and partial-edge fractions. Before connecting it to this module, verify the deployed version's length semantics, disconnected matches, ambiguity, graph identity and trace quality on real data. In particular, do not assume that a returned partial edge length is the full canonical edge length.
 
 The module is not registered with the API. Its tests use synthetic directed edges, not live map matching. It cannot prove route continuity, legality or equivalence, and its metrics must not yet be used for automatic deduplication or route fusion.
+
+
+## Local edge-walk check
+
+Valhalla 3.8.3 was run against the existing Gorgan graph described in [local engine validation](local-engine.md). Two alternatives from the same synthetic origin and destination were requested in OSRM GeoJSON format, then each shape was sent to `POST /trace_attributes` with `costing: auto`, `shape_match: edge_walk`, `units: kilometers` and an include filter for `edge.id`, `edge.length`, `edge.begin_shape_index` and `edge.end_shape_index`.
+
+The [3.8.3 trip leg builder](https://github.com/valhalla/valhalla/blob/3.8.3/src/thor/triplegbuilder.cc) multiplies the full directed edge length by the traversed fraction. Its [trace serializer](https://github.com/valhalla/valhalla/blob/3.8.3/src/tyr/trace_serializer.cc) emits that trimmed length and partial-edge fractions. Recovering a full length by dividing rounded values is not reliable. The converter excludes explicitly partial edges and rejects noncontiguous shape indices and unsupported units or length precision. It assumes the caller has verified that both responses came from the same unchanged graph and exact edge-walk requests.
+
+Observed on 2026-12-06:
+
+| | First | Second |
+| --- | ---: | ---: |
+| Route distance (m) | 2944.682 | 3756.682 |
+| HTTP status | 200 | 200 |
+| Trace edges | 50 | 59 |
+| Excluded partial edges | 2 | 2 |
+| Reported partial length (m) | 58 | 58 |
+| Unique full edge length (m) | 2883 | 3693 |
+
+The shared full-edge length was 1275 m, giving Jaccard similarity 0.24052 on full-edge coverage only. These values were calculated from the actual local trace responses; they are not an accuracy or latency benchmark. No GPS traces or commercial provider data were used. A subsequent canonical-length lookup could not be completed because the local execution resource was busy.
+
+For two saved edge-walk responses in a JSON array, run:
+
+```sh
+uv run python -m scripts.check_trace_overlap --input data/gorgan/trace-probe.json --graph-id gorgan-261205-local
+```
+
+Keep raw results local. The graph label is an operator assertion, not a cryptographic proof of provenance. The converter is tested with synthetic inputs; the API does not expose it. External shape matching and canonical partial-edge handling remain pending.
