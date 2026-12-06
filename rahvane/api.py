@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -18,10 +19,31 @@ from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
 
 
+def load_roads(path: str) -> bytes:
+    with Path(path).open("rb") as file:
+        body = file.read(8_000_001)
+    if len(body) > 8_000_000:
+        raise ValueError("Local road map exceeds size limit")
+    data = json.loads(body)
+    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+        raise ValueError("Expected a GeoJSON feature collection")
+    features = data.get("features")
+    if not isinstance(features, list) or not features:
+        raise ValueError("Empty road map")
+    for item in features:
+        if not isinstance(item, dict) or item.get("type") != "Feature":
+            raise ValueError("Invalid road feature")
+        geometry = item.get("geometry")
+        if not isinstance(geometry, dict) or geometry.get("type") != "LineString":
+            raise ValueError("Expected road linework")
+    return body
+
+
 def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
-    max_body_bytes: int = 16_384, requests_per_minute: int = 120
+    max_body_bytes: int = 16_384, requests_per_minute: int = 120,
+    roads_path: str | None = None
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -35,6 +57,7 @@ def create_app(
             app.state.router = Router(providers)
             app.state.places = PlaceIndex.load(places_path) if places_path else None
             app.state.trips = TripStore(Path(trips_path)) if trips_path else None
+            app.state.roads = load_roads(roads_path) if roads_path else None
             yield
 
     app = FastAPI(title="Rahvane", lifespan=lifespan)
@@ -73,6 +96,12 @@ def create_app(
         if index is None:
             raise HTTPException(503, "Place index is not configured")
         return PlaceResult(places=index.search(body.query, body.limit))
+
+    @app.get("/v1/map/roads", dependencies=[Depends(authorize)])
+    async def map_roads(request: Request):
+        if request.app.state.roads is None:
+            raise HTTPException(503, "Local road map is not configured")
+        return Response(request.app.state.roads, media_type="application/geo+json")
 
     def trip_store(request: Request) -> TripStore:
         if request.app.state.trips is None:
@@ -120,4 +149,5 @@ app = create_app(
     valhalla_url=os.getenv("VALHALLA_URL"),
     places_path=os.getenv("RAHVANE_PLACES_PATH"),
     trips_path=os.getenv("RAHVANE_TRIPS_PATH"),
+    roads_path=os.getenv("RAHVANE_ROADS_PATH"),
 )

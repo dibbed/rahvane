@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
     private var style: Style? = null
+    private var mapReady by mutableStateOf(false)
     private var pickPoint: ((Coordinate) -> Unit)? = null
     private var gpsResult by mutableStateOf<Coordinate?>(null)
     private var gpsStatus by mutableStateOf("")
@@ -61,13 +62,15 @@ class MainActivity : ComponentActivity() {
             map = ready
             ready.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(36.845, 54.435), 13.0))
             ready.addOnMapClickListener {
-                pickPoint?.invoke(Coordinate(it.latitude, it.longitude))
+                pickPoint?.invoke(Coordinate(it.latitude, ((it.longitude + 180) % 360 + 360) % 360 - 180))
                 true
             }
             ready.setStyle(Style.Builder().fromJson(
                 """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e9eee7"}}]}"""
             )) { loaded ->
                 style = loaded
+                loaded.addSource(GeoJsonSource("roads", emptyFeatures()))
+                loaded.addLayer(LineLayer("roads", "roads").withProperties(lineColor("#ffffff"), lineWidth(2.5f)))
                 for ((id, color) in listOf("alternates" to "#718aaa", "selected" to "#196b50")) {
                     loaded.addSource(GeoJsonSource(id, emptyFeatures()))
                     loaded.addLayer(LineLayer(id, id).withProperties(
@@ -81,6 +84,7 @@ class MainActivity : ComponentActivity() {
                         circleColor(color), circleRadius(7f), circleStrokeWidth(2f), circleStrokeColor("#ffffff")
                     ))
                 }
+                mapReady = true
             }
         }
         setContent {
@@ -180,6 +184,7 @@ class MainActivity : ComponentActivity() {
         var query by remember { mutableStateOf("") }
         var places by remember { mutableStateOf(emptyList<Place>()) }
         var plan by remember { mutableStateOf<Plan?>(null) }
+        var roadData by remember { mutableStateOf<String?>(null) }
         var selected by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
@@ -201,9 +206,18 @@ class MainActivity : ComponentActivity() {
                 gpsResult = null
             }
         }
-        SideEffect { updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination)) }
+        if (mapReady) SideEffect { updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination)) }
+        LaunchedEffect(roadData, mapReady) {
+            if (mapReady) style?.getSourceAs<GeoJsonSource>("roads")?.setGeoJson(roadData ?: emptyFeatures())
+        }
+        LaunchedEffect(plan, mapReady) {
+            if (mapReady) plan?.let(::fit)
+        }
 
         fun launchRequest(action: () -> Any, onSuccess: (Any) -> Unit) {
+            locationRequest?.cancel()
+            locationRequest = null
+            gpsStatus = ""
             busy = true
             message = ""
             scope.launch {
@@ -226,13 +240,20 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.fillMaxWidth().weight(0.57f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
-                Text("نمایش هندسه مسیر؛ نقشه پایه در این نسخه تنظیم نشده است.", style = MaterialTheme.typography.bodySmall)
+                Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", style = MaterialTheme.typography.bodySmall)
                 Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(base, { base = it; plan = null; places = emptyList() }, label = { Text("آدرس سرور") },
+                OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null }, label = { Text("آدرس سرور") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(token, { token = it; plan = null; places = emptyList() }, label = { Text("توکن دسترسی") },
+                OutlinedTextField(token, { token = it; plan = null; places = emptyList(); roadData = null }, label = { Text("توکن دسترسی") },
                     visualTransformation = PasswordVisualTransformation(), singleLine = true,
                     enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
+                    val address = base
+                    val secret = token
+                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).roads() }) {
+                        roadData = it as String
+                    }
+                }) { Text("دریافت نقشه محلی") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
                     FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
@@ -277,7 +298,6 @@ class MainActivity : ComponentActivity() {
                         val result = it as Plan
                         plan = result
                         selected = result.ranking.first().index
-                        fit(result)
                     }
                 }) { Text(if (busy) "در حال دریافت اطلاعات…" else "مقایسه مسیرها") }
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)

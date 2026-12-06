@@ -86,20 +86,22 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
     private val base = validateOrigin(origin, debug)
     init { require(token.isNotBlank() && token.length <= 512 && token.none { it.isISOControl() }) }
 
-    private fun post(path: String, payload: JSONObject): JSONObject {
+    private fun request(path: String, payload: JSONObject? = null): JSONObject {
         val conn = URI(base + path).toURL().openConnection() as HttpURLConnection
         try {
-            conn.requestMethod = "POST"
+            conn.requestMethod = if (payload == null) "GET" else "POST"
             conn.instanceFollowRedirects = false
             conn.useCaches = false
             conn.connectTimeout = 4000
             conn.readTimeout = 12000
-            conn.doOutput = true
             conn.setRequestProperty("Authorization", "Bearer " + token)
-            conn.setRequestProperty("Content-Type", "application/json")
-            val body = payload.toString().toByteArray(Charsets.UTF_8)
-            conn.setFixedLengthStreamingMode(body.size)
-            conn.outputStream.use { it.write(body) }
+            if (payload != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                val body = payload.toString().toByteArray(Charsets.UTF_8)
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use { it.write(body) }
+            }
             val status = conn.responseCode
             if (status != 200) throw ApiFailure(status)
             return JSONObject(boundedRead(conn.inputStream))
@@ -110,14 +112,21 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
 
     fun plan(origin: Coordinate, destination: Coordinate, penalty: Int): Plan {
         require(origin != destination && penalty in 0..300)
-        return parsePlan(post("/v1/routes", JSONObject().put("origin", origin.json())
+        return parsePlan(request("/v1/routes", JSONObject().put("origin", origin.json())
             .put("destination", destination.json()).put("alternates", 2)
             .put("distance_penalty_s_per_km", penalty)))
     }
 
+    fun roads(): String {
+        val data = request("/v1/map/roads")
+        require(data.getString("type") == "FeatureCollection")
+        require(data.getJSONArray("features").length() in 1..100_000)
+        return data.toString()
+    }
+
     fun search(query: String): List<Place> {
         require(query.trim().length in 2..120)
-        val result = post("/v1/places/search", JSONObject().put("query", query.trim()).put("limit", 8))
+        val result = request("/v1/places/search", JSONObject().put("query", query.trim()).put("limit", 8))
         require(result.getString("source") == "openstreetmap")
         val rows = result.getJSONArray("places")
         require(rows.length() <= 8)
