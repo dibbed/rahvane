@@ -1,4 +1,5 @@
 import math
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,17 +19,21 @@ class TraceEdge(BaseModel):
 class TraceSummary(BaseModel):
     edge_count: int
     excluded_partial_edges: int
+    resolved_partial_edges: int
     reported_partial_m: float
     unique_full_edge_m: float
 
 
 class TraceOverlap(BaseModel):
+    scope: Literal["full_edges", "resolved_spans"]
     left: TraceSummary
     right: TraceSummary
     overlap: EdgeOverlap | None
 
 
-def full_edges(data: dict, graph_id: str) -> tuple[MatchedRoute | None, TraceSummary]:
+def trace_spans(
+    data: dict, graph_id: str, canonical_lengths: dict[int, int] | None = None
+) -> tuple[MatchedRoute | None, TraceSummary]:
     if not graph_id or len(graph_id) > 128:
         raise ValueError("A graph snapshot identifier is required")
     if data.get("units") != "kilometers" or data.get("alternate_paths") != []:
@@ -40,6 +45,7 @@ def full_edges(data: dict, graph_id: str) -> tuple[MatchedRoute | None, TraceSum
     lengths = {}
     partial_count = 0
     partial_m = 0.0
+    resolved = 0
     previous_end = 0
     for raw in raw_edges:
         item = TraceEdge.model_validate(raw)
@@ -55,10 +61,26 @@ def full_edges(data: dict, graph_id: str) -> tuple[MatchedRoute | None, TraceSum
             raise ValueError("Unexpected trace length precision")
         # Valhalla serializes trimmed length, not canonical length.
         if {"source_percent_along", "target_percent_along"} & item.model_fields_set:
-            partial_count += 1
             partial_m += length_m
+            if canonical_lengths is None:
+                partial_count += 1
+                continue
+            full_length = canonical_lengths.get(item.id)
+            if type(full_length) is not int or not 1 <= full_length <= 1_000_000:
+                raise ValueError("Missing or invalid canonical edge length")
+            fraction = item.target_percent_along - item.source_percent_along
+            # The serialized length and endpoint fractions have limited precision.
+            if abs(length_m - full_length * fraction) > 1 + full_length * 0.002:
+                raise ValueError("Canonical length disagrees with trace")
+            edges.append(EdgeSpan(
+                edge_id=item.id, length_m=full_length,
+                start=item.source_percent_along, end=item.target_percent_along,
+            ))
+            resolved += 1
             continue
         length_m = round(length_m)
+        if canonical_lengths is not None and canonical_lengths.get(item.id, length_m) != length_m:
+            raise ValueError("Inconsistent canonical edge length")
         if lengths.setdefault(item.id, length_m) != length_m:
             raise ValueError("Inconsistent full edge length")
         edges.append(EdgeSpan(edge_id=item.id, length_m=length_m))
@@ -67,15 +89,19 @@ def full_edges(data: dict, graph_id: str) -> tuple[MatchedRoute | None, TraceSum
     return matched, TraceSummary(
         edge_count=len(raw_edges),
         excluded_partial_edges=partial_count,
+        resolved_partial_edges=resolved,
         reported_partial_m=partial_m,
         unique_full_edge_m=sum(lengths.values()),
     )
 
 
-def compare_traces(left: dict, right: dict, graph_id: str) -> TraceOverlap:
-    a, left_summary = full_edges(left, graph_id)
-    b, right_summary = full_edges(right, graph_id)
+def compare_traces(
+    left: dict, right: dict, graph_id: str, *, canonical_lengths: dict[int, int] | None = None
+) -> TraceOverlap:
+    a, left_summary = trace_spans(left, graph_id, canonical_lengths)
+    b, right_summary = trace_spans(right, graph_id, canonical_lengths)
     return TraceOverlap(
+        scope="full_edges" if canonical_lengths is None else "resolved_spans",
         left=left_summary,
         right=right_summary,
         overlap=compare_edges(a, b) if a is not None and b is not None else None,
