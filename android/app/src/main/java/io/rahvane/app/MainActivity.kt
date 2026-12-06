@@ -309,6 +309,25 @@ class MainActivity : ComponentActivity() {
                             label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
                     }
                     Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+                    val maneuvers = result.routes[selected].maneuvers
+                    var expanded by remember(result, selected) { mutableStateOf(false) }
+                    if (maneuvers.isNotEmpty()) {
+                        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (expanded) "بستن پیش‌نمایش مسیر" else "پیش‌نمایش مراحل مسیر")
+                        }
+                        if (expanded) {
+                            Text("فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
+                            for (step in maneuvers.take(50)) {
+                                Text(maneuverLabel(step), style = MaterialTheme.typography.bodyMedium)
+                                if (step.roadName.isNotBlank()) Text(step.roadName, style = MaterialTheme.typography.bodySmall)
+                                if (step.distance > 0) Text(String.format(Locale.US, "%.0f متر تا مرحله بعد", step.distance),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (maneuvers.size > 50) Text("۵۰ مرحله نخست نمایش داده شده‌اند.")
+                        }
+                    } else {
+                        Text("پیش‌نمایش دستورهای حرکت در دسترس نیست.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
