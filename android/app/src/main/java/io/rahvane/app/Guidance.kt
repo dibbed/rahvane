@@ -59,7 +59,9 @@ fun maneuverLabel(step: Maneuver): String {
     return when (step.kind) {
         "depart" -> "آغاز مسیر"
         "arrive" -> "رسیدن به مقصد"
-        "turn", "end of road", "continue", "new name" -> turn
+        "turn", "end of road", "continue" -> turn
+        "new name" -> "نام معبر تغییر می‌کند"
+        "exit rotary", "exit roundabout" -> "از میدان خارج شوید"
         "roundabout", "rotary" -> step.exitNumber?.let { "در میدان از خروجی $it خارج شوید" } ?: unavailable
         else -> unavailable
     }
