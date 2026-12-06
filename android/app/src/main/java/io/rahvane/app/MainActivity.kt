@@ -1,0 +1,306 @@
+package io.rahvane.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.CancellationSignal
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.sources.GeoJsonSource
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    private lateinit var mapView: MapView
+    private var map: MapLibreMap? = null
+    private var style: Style? = null
+    private var pickPoint: ((Coordinate) -> Unit)? = null
+    private var gpsResult by mutableStateOf<Coordinate?>(null)
+    private var gpsStatus by mutableStateOf("")
+    private var locationRequest: CancellationSignal? = null
+    private val permissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { if (hasLocationPermission()) locate() else gpsStatus = "مجوز موقعیت داده نشد." }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        MapLibre.getInstance(this)
+        mapView = MapView(this)
+        mapView.onCreate(savedInstanceState)
+        mapView.getMapAsync { ready ->
+            map = ready
+            ready.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(36.845, 54.435), 13.0))
+            ready.addOnMapClickListener {
+                pickPoint?.invoke(Coordinate(it.latitude, it.longitude))
+                true
+            }
+            ready.setStyle(Style.Builder().fromJson(
+                """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e9eee7"}}]}"""
+            )) { loaded ->
+                style = loaded
+                for ((id, color) in listOf("alternates" to "#718aaa", "selected" to "#196b50")) {
+                    loaded.addSource(GeoJsonSource(id, emptyFeatures()))
+                    loaded.addLayer(LineLayer(id, id).withProperties(
+                        lineColor(color), lineWidth(if (id == "selected") 6f else 4f),
+                        lineCap("round"), lineJoin("round")
+                    ))
+                }
+                for ((id, color) in listOf("origin" to "#196b50", "destination" to "#a94939")) {
+                    loaded.addSource(GeoJsonSource(id, emptyFeatures()))
+                    loaded.addLayer(CircleLayer(id, id).withProperties(
+                        circleColor(color), circleRadius(7f), circleStrokeWidth(2f), circleStrokeColor("#ffffff")
+                    ))
+                }
+            }
+        }
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF196B50))) {
+                    Planner()
+                }
+            }
+        }
+    }
+
+    private fun hasLocationPermission() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestLocation() {
+        if (hasLocationPermission()) locate() else permissions.launch(arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
+        ))
+    }
+
+    private fun locate() {
+        locationRequest?.cancel()
+        gpsStatus = "در حال دریافت موقعیت…"
+        val manager = getSystemService(LocationManager::class.java)
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val provider = when {
+            fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> null
+        }
+        if (provider == null) { gpsStatus = "موقعیت‌یابی در دسترس نیست."; return }
+        val signal = CancellationSignal()
+        locationRequest = signal
+        try {
+            manager.getCurrentLocation(provider, signal, mainExecutor) { location: Location? ->
+                if (locationRequest !== signal) return@getCurrentLocation
+                locationRequest = null
+                if (location == null || !location.hasAccuracy() || location.accuracy > 100) {
+                    gpsStatus = "موقعیت با دقت کافی دریافت نشد."
+                } else {
+                    gpsResult = Coordinate(location.latitude, location.longitude)
+                    gpsStatus = "دقت تقریبی: " + location.accuracy.toInt() + " متر"
+                }
+            }
+        } catch (_: SecurityException) {
+            gpsStatus = "دسترسی به موقعیت ممکن نیست."
+        }
+    }
+
+    private fun emptyFeatures() = JSONObject().put("type", "FeatureCollection")
+        .put("features", JSONArray()).toString()
+
+    private fun collection(features: List<JSONObject>) = JSONObject().put("type", "FeatureCollection")
+        .put("features", JSONArray(features)).toString()
+
+    private fun feature(type: String, coordinates: JSONArray) = JSONObject()
+        .put("type", "Feature").put("properties", JSONObject())
+        .put("geometry", JSONObject().put("type", type).put("coordinates", coordinates))
+
+    private fun pointJson(point: Coordinate) = JSONArray(listOf(point.lon, point.lat))
+
+    private fun updateMap(plan: Plan?, selected: Int, origin: Coordinate?, destination: Coordinate?) {
+        val current = style ?: return
+        val lines = plan?.routes.orEmpty().map { route ->
+            feature("LineString", JSONArray(route.geometry.map(::pointJson)))
+        }
+        current.getSourceAs<GeoJsonSource>("alternates")?.setGeoJson(collection(
+            lines.filterIndexed { index, _ -> index != selected }
+        ))
+        current.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(collection(
+            lines.filterIndexed { index, _ -> index == selected }
+        ))
+        for ((id, point) in listOf("origin" to origin, "destination" to destination)) {
+            current.getSourceAs<GeoJsonSource>(id)?.setGeoJson(collection(
+                if (point == null) emptyList() else listOf(feature("Point", pointJson(point)))
+            ))
+        }
+    }
+
+    private fun fit(plan: Plan) {
+        val points = plan.routes.flatMap { it.geometry }.distinct()
+        if (points.size < 2) return
+        val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+        map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 48))
+    }
+
+    private fun format(point: Coordinate) = String.format(Locale.US, "%.5f, %.5f", point.lat, point.lon)
+
+    @Composable
+    private fun Planner() {
+        var base by remember { mutableStateOf(if (BuildConfig.DEBUG) "http://10.0.2.2:8000" else "") }
+        var token by remember { mutableStateOf("") }
+        var origin by remember { mutableStateOf("36.84000, 54.43000") }
+        var destination by remember { mutableStateOf("36.85000, 54.44000") }
+        var targetOrigin by remember { mutableStateOf(true) }
+        var query by remember { mutableStateOf("") }
+        var places by remember { mutableStateOf(emptyList<Place>()) }
+        var plan by remember { mutableStateOf<Plan?>(null) }
+        var selected by remember { mutableIntStateOf(0) }
+        var busy by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf("") }
+        var penalty by remember { mutableIntStateOf(0) }
+        val scope = rememberCoroutineScope()
+        fun choose(point: Coordinate) {
+            if (targetOrigin) origin = format(point) else destination = format(point)
+            targetOrigin = !targetOrigin
+            plan = null
+            places = emptyList()
+        }
+        SideEffect { pickPoint = { if (!busy) choose(it) } }
+        LaunchedEffect(gpsResult) {
+            gpsResult?.let {
+                origin = format(it)
+                plan = null
+                targetOrigin = false
+                map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 15.0))
+                gpsResult = null
+            }
+        }
+        SideEffect { updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination)) }
+
+        fun launchRequest(action: () -> Any, onSuccess: (Any) -> Unit) {
+            busy = true
+            message = ""
+            scope.launch {
+                try {
+                    onSuccess(withContext(Dispatchers.IO) { action() })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    message = when ((error as? ApiFailure)?.status) {
+                        401 -> "توکن دسترسی معتبر نیست."
+                        429 -> "تعداد درخواست‌ها بیش از حد مجاز است."
+                        503 -> "سرویس یا مسیر در دسترس نیست."
+                        else -> "دریافت اطلاعات ناموفق بود. تنظیمات اتصال را بررسی کنید."
+                    }
+                } finally { busy = false }
+            }
+        }
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().weight(0.43f))
+            Column(Modifier.fillMaxWidth().weight(0.57f).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
+                Text("نمایش هندسه مسیر؛ نقشه پایه در این نسخه تنظیم نشده است.", style = MaterialTheme.typography.bodySmall)
+                Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(base, { base = it; plan = null; places = emptyList() }, label = { Text("آدرس سرور") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(token, { token = it; plan = null; places = emptyList() }, label = { Text("توکن دسترسی") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                    enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
+                    FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
+                }
+                OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
+                    val q = query
+                    val address = base
+                    val secret = token
+                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q) }) {
+                        @Suppress("UNCHECKED_CAST")
+                        places = it as List<Place>
+                        if (places.isEmpty()) message = "مکانی پیدا نشد."
+                    }
+                }) { Text("جستجو") }
+                for (place in places) {
+                    OutlinedButton(enabled = !busy, onClick = { choose(place.point) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(place.name + if (place.kind == "road") " (نقطه روی معبر)" else "")
+                    }
+                }
+                OutlinedTextField(origin, { origin = it; plan = null }, label = { Text("مبدا (عرض، طول)") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(enabled = !busy, onClick = ::requestLocation) { Text("موقعیت فعلی برای مبدا") }
+                if (gpsStatus.isNotEmpty()) Text(gpsStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(destination, { destination = it; plan = null }, label = { Text("مقصد (عرض، طول)") },
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = penalty == 0, onClick = { penalty = 0; plan = null }, label = { Text("کمترین زمان") }, enabled = !busy)
+                    FilterChip(selected = penalty == 60, onClick = { penalty = 60; plan = null }, label = { Text("زمان و فاصله") }, enabled = !busy)
+                }
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val a = parseCoordinate(origin)
+                    val b = parseCoordinate(destination)
+                    val address = base
+                    val secret = token
+                    val cost = penalty
+                    plan = null
+                    if (a == null || b == null || a == b || secret.isBlank()) {
+                        message = "مختصات متفاوت و توکن معتبر وارد کنید."
+                    } else launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) }) {
+                        val result = it as Plan
+                        plan = result
+                        selected = result.ranking.first().index
+                        fit(result)
+                    }
+                }) { Text(if (busy) "در حال دریافت اطلاعات…" else "مقایسه مسیرها") }
+                if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+                plan?.let { result ->
+                    for (score in result.ranking) {
+                        val route = result.routes[score.index]
+                        FilterChip(selected = selected == score.index, onClick = { selected = score.index },
+                            label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
+                    }
+                    Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    override fun onStart() { super.onStart(); mapView.onStart() }
+    override fun onResume() { super.onResume(); mapView.onResume() }
+    override fun onPause() { locationRequest?.cancel(); locationRequest = null; mapView.onPause(); super.onPause() }
+    override fun onStop() { mapView.onStop(); super.onStop() }
+    override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
+    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        mapView.onSaveInstanceState(outState)
+    }
+}
