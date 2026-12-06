@@ -72,3 +72,10 @@ def test_candidate_limit_and_insufficient_routes():
     result = comparison.compare_routes([a] * 7)
     assert result.status == "candidate_limit"
     assert not result.pairs
+
+
+def test_total_vertex_budget_is_explicit():
+    shape = [(54.43, 36.84), (54.44, 36.84)] * 5001
+    result = comparison.compare_routes([route(shape), route(shape)])
+    assert result.status == "geometry_limit"
+    assert not result.pairs
