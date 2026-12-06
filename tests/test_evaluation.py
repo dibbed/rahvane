@@ -107,3 +107,18 @@ def test_invalid_duration(value):
 def test_utc_cutoff_required():
     with pytest.raises(ValueError):
         evaluation.evaluate([], datetime(2026, 1, 10))
+
+
+def test_correction_cannot_produce_nonpositive_eta():
+    rows = [observation("a", -1, 200, 10), observation("b", 1, 50, 20)]
+    result = evaluation.evaluate(rows, CUTOFF, min_train=1).providers[0]
+    assert result.bias_s == -190
+    assert result.corrected.mean_signed_error_s == 19
+
+
+def test_holdout_values_do_not_change_fitted_bias():
+    train = observation("a", -1, 100, 120)
+    low = observation("b", 1, 100, 10)
+    high = observation("b", 1, 100, 10000)
+    assert evaluation.evaluate([train, low], CUTOFF, 1).providers[0].bias_s == 20
+    assert evaluation.evaluate([train, high], CUTOFF, 1).providers[0].bias_s == 20
