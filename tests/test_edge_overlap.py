@@ -61,3 +61,10 @@ def test_disjoint_spans_on_same_edge():
     )
     assert result.shared_m == 0
     assert result.jaccard == 0
+
+
+def test_subnormal_lengths_and_spans_are_rejected():
+    with pytest.raises(ValueError):
+        edge(1, length=1e-300)
+    with pytest.raises(ValueError):
+        edge(1, end=1e-300)
