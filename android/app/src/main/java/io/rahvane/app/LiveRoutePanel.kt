@@ -164,7 +164,10 @@ fun LiveRoutePanel(
             Text(String.format(Locale.US, "حدود %.0f متر روی مسیر", next.remainingM))
         }
         Row {
-            Checkbox(checked = autoReroute, enabled = request == null, onCheckedChange = { autoReroute = it })
+            Checkbox(
+                checked = autoReroute, enabled = request == null,
+                onCheckedChange = { autoReroute = it }, modifier = Modifier.testTag("auto-reroute")
+            )
             Text("بازدرخواست خودکار مسیر؛ موقعیت فعلی برای سرور ارسال می‌شود.", modifier = Modifier.weight(1f))
         }
         Row {
