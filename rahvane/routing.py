@@ -7,6 +7,8 @@ from typing import Annotated, Literal, Protocol
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rahvane.ranking import Ranking, rank_routes
+
 
 class Point(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -19,6 +21,7 @@ class RouteRequest(BaseModel):
     origin: Point
     destination: Point
     alternates: int = Field(default=1, ge=0, le=2, strict=True)
+    distance_penalty_s_per_km: float = Field(default=0, ge=0, le=300, strict=True)
 
     @model_validator(mode="after")
     def distinct_endpoints(self):
@@ -55,6 +58,7 @@ class ProviderResult(BaseModel):
 class RouteResult(BaseModel):
     routes: list[Route]
     providers: list[ProviderResult]
+    ranking: Ranking
 
 
 class ProviderError(Exception):
@@ -185,7 +189,9 @@ class Router:
             )
 
         results = await asyncio.gather(*(fetch(provider) for provider in self.providers))
+        routes = [route for candidates, _ in results for route in candidates]
         return RouteResult(
-            routes=[route for routes, _ in results for route in routes],
+            routes=routes,
+            ranking=rank_routes(routes, request.distance_penalty_s_per_km),
             providers=[result for _, result in results],
         )
