@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The first development slice supports an operator-managed Valhalla instance. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
+The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android client. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
@@ -44,13 +44,21 @@ Run the experimental median-bias baseline on lawfully obtained, consented observ
 uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-10T00:00:00Z
 ```
 
-See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. No travel data is collected by the API, and evaluation does not change live routing.
+See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. Travel timing is disabled by default; evaluation does not change live routing.
 
 ## Web client
 
 The local Persian route planner uses React, TypeScript and MapLibre. See [web setup](docs/web.md) for running it against the authenticated backend, preparing local OSM linework and browser tests. External providers remain disabled.
 
 For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
+
+## Android client
+
+See [Android setup and feature boundaries](docs/android.md) for running the
+native planner against a local API and a qualified routing graph. On this
+development stack, a saved road extract can be viewed offline, but route
+calculation still requires the backend. Live progress and voice cues are
+experimental and are not validated for use while driving.
 
 ## Opt-in evaluation
 
