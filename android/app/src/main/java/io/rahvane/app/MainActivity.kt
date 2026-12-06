@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.location.LocationListener
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
@@ -112,6 +113,10 @@ class MainActivity : ComponentActivity() {
     private fun hasPreciseLocation() =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    @Suppress("DEPRECATION")
+    private fun isMockLocation(location: Location): Boolean =
+        if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
+
     private fun startTracking(lowPower: Boolean) {
         if (tracking) return
         if (!hasPreciseLocation()) {
@@ -130,7 +135,7 @@ class MainActivity : ComponentActivity() {
         val callback = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (listener !== this || !tracking) return
-                liveFix = if (location.hasAccuracy() && !location.isMock && location.latitude.isFinite() &&
+                liveFix = if (location.hasAccuracy() && !isMockLocation(location) && location.latitude.isFinite() &&
                     location.longitude.isFinite() && location.latitude in -90.0..90.0 &&
                     location.longitude in -180.0..180.0) GpsFix(
                     Coordinate(location.latitude, location.longitude),
@@ -327,105 +332,105 @@ class MainActivity : ComponentActivity() {
                         },
                         onStop = ::stopTracking)
                 } else {
-                Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
-                Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
-                Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null }, label = { Text("آدرس سرور") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("server"))
-                OutlinedTextField(token, { token = it; plan = null; places = emptyList(); roadData = null }, label = { Text("توکن دسترسی") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
-                    enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("token"))
-                OutlinedButton(modifier = Modifier.testTag("load-roads"), enabled = !busy && token.isNotBlank(), onClick = {
-                    val address = base
-                    val secret = token
-                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).roads() }) {
-                        roadData = it as String
-                    }
-                }) { Text("دریافت نقشه محلی") }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
-                    FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
-                }
-                OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("query"))
-                Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
-                    val q = query
-                    val address = base
-                    val secret = token
-                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q) }) {
-                        @Suppress("UNCHECKED_CAST")
-                        places = it as List<Place>
-                        if (places.isEmpty()) message = "مکانی پیدا نشد."
-                    }
-                }) { Text("جستجو") }
-                for (place in places) {
-                    OutlinedButton(enabled = !busy, onClick = { choose(place.point) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(place.name + if (place.kind == "road") " (نقطه روی معبر)" else "")
-                    }
-                }
-                OutlinedTextField(origin, { origin = it; plan = null }, label = { Text("مبدا (عرض، طول)") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("origin"))
-                OutlinedButton(enabled = !busy, onClick = ::requestLocation) { Text("موقعیت فعلی برای مبدا") }
-                if (gpsStatus.isNotEmpty()) Text(gpsStatus, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(destination, { destination = it; plan = null }, label = { Text("مقصد (عرض، طول)") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("destination"))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = penalty == 0, onClick = { penalty = 0; plan = null }, label = { Text("کمترین زمان") }, enabled = !busy)
-                    FilterChip(selected = penalty == 60, onClick = { penalty = 60; plan = null }, label = { Text("زمان و فاصله") }, enabled = !busy)
-                }
-                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("plan-route"), onClick = {
-                    val a = parseCoordinate(origin)
-                    val b = parseCoordinate(destination)
-                    val address = base
-                    val secret = token
-                    val cost = penalty
-                    plan = null
-                    if (a == null || b == null || a == b || secret.isBlank()) {
-                        message = "مختصات متفاوت و توکن معتبر وارد کنید."
-                    } else launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) }) {
-                        val result = it as Plan
-                        plan = result
-                        selected = result.ranking.first().index
-                    }
-                }) { Text(if (busy) "در حال دریافت اطلاعات…" else "مقایسه مسیرها") }
-                if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
-                plan?.let { result ->
-                    for (score in result.ranking) {
-                        val route = result.routes[score.index]
-                        FilterChip(modifier = Modifier.testTag("route-" + score.index), selected = selected == score.index, onClick = { selected = score.index },
-                            label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
-                    }
-                    Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
-                    if (result.routes[selected].geometry.size <= 20_000) {
-                        Row {
-                            Checkbox(checked = lowPower, onCheckedChange = { lowPower = it })
-                            Text("نمونه‌برداری GPS با فاصله بیشتر", modifier = Modifier.weight(1f))
+                    Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
+                    Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null }, label = { Text("آدرس سرور") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("server"))
+                    OutlinedTextField(token, { token = it; plan = null; places = emptyList(); roadData = null }, label = { Text("توکن دسترسی") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                        enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("token"))
+                    OutlinedButton(modifier = Modifier.testTag("load-roads"), enabled = !busy && token.isNotBlank(), onClick = {
+                        val address = base
+                        val secret = token
+                        launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).roads() }) {
+                            roadData = it as String
                         }
-                        Button(enabled = !busy, onClick = { startTracking(lowPower) },
-                            modifier = Modifier.fillMaxWidth().testTag("start-monitoring")) {
-                            Text("شروع پایش آزمایشی")
+                    }) { Text("دریافت نقشه محلی") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
+                        FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
+                    }
+                    OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("query"))
+                    Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
+                        val q = query
+                        val address = base
+                        val secret = token
+                        launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q) }) {
+                            @Suppress("UNCHECKED_CAST")
+                            places = it as List<Place>
+                            if (places.isEmpty()) message = "مکانی پیدا نشد."
+                        }
+                    }) { Text("جستجو") }
+                    for (place in places) {
+                        OutlinedButton(enabled = !busy, onClick = { choose(place.point) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(place.name + if (place.kind == "road") " (نقطه روی معبر)" else "")
                         }
                     }
-                    val maneuvers = result.routes[selected].maneuvers
-                    var expanded by remember(result, selected) { mutableStateOf(false) }
-                    if (maneuvers.isNotEmpty()) {
-                        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (expanded) "بستن پیش‌نمایش مسیر" else "پیش‌نمایش مراحل مسیر")
+                    OutlinedTextField(origin, { origin = it; plan = null }, label = { Text("مبدا (عرض، طول)") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("origin"))
+                    OutlinedButton(enabled = !busy, onClick = ::requestLocation) { Text("موقعیت فعلی برای مبدا") }
+                    if (gpsStatus.isNotEmpty()) Text(gpsStatus, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(destination, { destination = it; plan = null }, label = { Text("مقصد (عرض، طول)") },
+                        singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("destination"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = penalty == 0, onClick = { penalty = 0; plan = null }, label = { Text("کمترین زمان") }, enabled = !busy)
+                        FilterChip(selected = penalty == 60, onClick = { penalty = 60; plan = null }, label = { Text("زمان و فاصله") }, enabled = !busy)
+                    }
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("plan-route"), onClick = {
+                        val a = parseCoordinate(origin)
+                        val b = parseCoordinate(destination)
+                        val address = base
+                        val secret = token
+                        val cost = penalty
+                        plan = null
+                        if (a == null || b == null || a == b || secret.isBlank()) {
+                            message = "مختصات متفاوت و توکن معتبر وارد کنید."
+                        } else launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) }) {
+                            val result = it as Plan
+                            plan = result
+                            selected = result.ranking.first().index
                         }
-                        if (expanded) {
-                            Text("فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
-                            for (step in maneuvers.take(50)) {
-                                Text(maneuverLabel(step), style = MaterialTheme.typography.bodyMedium)
-                                if (step.roadName.isNotBlank()) Text(step.roadName, style = MaterialTheme.typography.bodySmall)
-                                if (step.distance > 0) Text(String.format(Locale.US, "%.0f متر تا مرحله بعد", step.distance),
-                                    style = MaterialTheme.typography.bodySmall)
+                    }) { Text(if (busy) "در حال دریافت اطلاعات…" else "مقایسه مسیرها") }
+                    if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+                    plan?.let { result ->
+                        for (score in result.ranking) {
+                            val route = result.routes[score.index]
+                            FilterChip(modifier = Modifier.testTag("route-" + score.index), selected = selected == score.index, onClick = { selected = score.index },
+                                label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
+                        }
+                        Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+                        if (result.routes[selected].geometry.size <= 20_000) {
+                            Row {
+                                Checkbox(checked = lowPower, onCheckedChange = { lowPower = it })
+                                Text("نمونه‌برداری GPS با فاصله بیشتر", modifier = Modifier.weight(1f))
                             }
-                            if (maneuvers.size > 50) Text("۵۰ مرحله نخست نمایش داده شده‌اند.")
+                            Button(enabled = !busy, onClick = { startTracking(lowPower) },
+                                modifier = Modifier.fillMaxWidth().testTag("start-monitoring")) {
+                                Text("شروع پایش آزمایشی")
+                            }
                         }
-                    } else {
-                        Text("پیش‌نمایش دستورهای حرکت در دسترس نیست.", style = MaterialTheme.typography.bodySmall)
+                        val maneuvers = result.routes[selected].maneuvers
+                        var expanded by remember(result, selected) { mutableStateOf(false) }
+                        if (maneuvers.isNotEmpty()) {
+                            OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (expanded) "بستن پیش‌نمایش مسیر" else "پیش‌نمایش مراحل مسیر")
+                            }
+                            if (expanded) {
+                                Text("فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
+                                for (step in maneuvers.take(50)) {
+                                    Text(maneuverLabel(step), style = MaterialTheme.typography.bodyMedium)
+                                    if (step.roadName.isNotBlank()) Text(step.roadName, style = MaterialTheme.typography.bodySmall)
+                                    if (step.distance > 0) Text(String.format(Locale.US, "%.0f متر تا مرحله بعد", step.distance),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (maneuvers.size > 50) Text("۵۰ مرحله نخست نمایش داده شده‌اند.")
+                            }
+                        } else {
+                            Text("پیش‌نمایش دستورهای حرکت در دسترس نیست.", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                }
                 }
             }
         }
