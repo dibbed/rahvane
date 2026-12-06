@@ -1,4 +1,5 @@
 import json
+import re
 import unicodedata
 from pathlib import Path
 from typing import Literal
@@ -9,6 +10,7 @@ from rahvane.routing import Point
 
 MAX_PLACES = 50_000
 MAX_INDEX_BYTES = 16_000_000
+NUMBER_TOKEN = re.compile(r"\b\d+\b")
 TRANSLATION = str.maketrans(
     "يىك٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹\u200c\u200d",
     "ییک01234567890123456789  ",
@@ -86,13 +88,19 @@ class PlaceIndex:
     def search(self, query: str, limit: int = 8) -> list[Place]:
         query = normalize_name(PlaceQuery(query=query, limit=limit).query)
         tokens = query.split()
+        numbers = set(NUMBER_TOKEN.findall(query))
         candidates = []
         for i, (place, names) in enumerate(self.entries):
             matches = []
             for name in names:
                 if name == query:
                     matches.append(0)
-                elif name.startswith(query):
+                # Numbered places are not interchangeable (e.g. alley 1 and alley 12).
+                elif numbers and not numbers.issubset(NUMBER_TOKEN.findall(name)):
+                    continue
+                elif name.startswith(query) and not (
+                    query[-1].isdecimal() and name[len(query) : len(query) + 1].isdecimal()
+                ):
                     matches.append(1)
                 elif all(token in name for token in tokens):
                     matches.append(2)

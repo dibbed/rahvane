@@ -94,3 +94,15 @@ def test_builder_preserves_road_point_and_aliases(tmp_path):
     assert road.kind == "road"
     assert road.point.lat == 36.85
     assert road.point.lon == 54.44
+
+def test_persian_numbered_places_do_not_match_different_numbers():
+    names = ("کوچه ۱", "کوچه ۱۰", "کوچه ۲۱", "کوچه ۱۲", "کوچه ۱، شمالی")
+    index = PlaceIndex([
+        {"name": name, "point": {"lat": 36.84, "lon": 54.43}}
+        for name in names
+    ])
+
+    assert [p.name for p in index.search("کوچه ١")] == ["کوچه ۱", "کوچه ۱، شمالی"]
+    assert [p.name for p in index.search("۱۲ کوچه")] == ["کوچه ۱۲"]
+    assert index.search("کوچه ۲") == []
+    assert len(index.search("کوچ")) == len(names)
