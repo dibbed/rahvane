@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -236,18 +237,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().weight(0.43f))
+            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().weight(0.43f).testTag(if (mapReady) "map-ready" else "map-loading"))
             Column(Modifier.fillMaxWidth().weight(0.57f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
-                Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", style = MaterialTheme.typography.bodySmall)
+                Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
                 Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null }, label = { Text("آدرس سرور") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("server"))
                 OutlinedTextField(token, { token = it; plan = null; places = emptyList(); roadData = null }, label = { Text("توکن دسترسی") },
                     visualTransformation = PasswordVisualTransformation(), singleLine = true,
-                    enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
+                    enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("token"))
+                OutlinedButton(modifier = Modifier.testTag("load-roads"), enabled = !busy && token.isNotBlank(), onClick = {
                     val address = base
                     val secret = token
                     launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).roads() }) {
@@ -259,7 +260,7 @@ class MainActivity : ComponentActivity() {
                     FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
                 }
                 OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("query"))
                 Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
                     val q = query
                     val address = base
@@ -276,16 +277,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 OutlinedTextField(origin, { origin = it; plan = null }, label = { Text("مبدا (عرض، طول)") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("origin"))
                 OutlinedButton(enabled = !busy, onClick = ::requestLocation) { Text("موقعیت فعلی برای مبدا") }
                 if (gpsStatus.isNotEmpty()) Text(gpsStatus, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(destination, { destination = it; plan = null }, label = { Text("مقصد (عرض، طول)") },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("destination"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = penalty == 0, onClick = { penalty = 0; plan = null }, label = { Text("کمترین زمان") }, enabled = !busy)
                     FilterChip(selected = penalty == 60, onClick = { penalty = 60; plan = null }, label = { Text("زمان و فاصله") }, enabled = !busy)
                 }
-                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("plan-route"), onClick = {
                     val a = parseCoordinate(origin)
                     val b = parseCoordinate(destination)
                     val address = base
@@ -304,7 +305,7 @@ class MainActivity : ComponentActivity() {
                 plan?.let { result ->
                     for (score in result.ranking) {
                         val route = result.routes[score.index]
-                        FilterChip(selected = selected == score.index, onClick = { selected = score.index },
+                        FilterChip(modifier = Modifier.testTag("route-" + score.index), selected = selected == score.index, onClick = { selected = score.index },
                             label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
                     }
                     Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
