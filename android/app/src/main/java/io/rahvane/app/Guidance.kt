@@ -8,7 +8,8 @@ data class Maneuver(
     val location: Coordinate,
     val distance: Double,
     val roadName: String,
-    val exitNumber: Int?
+    val exitNumber: Int?,
+    val shapeIndex: Int? = null
 )
 
 fun parseManeuvers(data: JSONObject?): List<Maneuver> {
@@ -33,8 +34,13 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
                 require(value is Number && value.toDouble() == value.toInt().toDouble() && value.toInt() in 1..100)
                 value.toInt()
             }
+            val anchor = if (step.isNull("shape_index")) null else {
+                val value = step.get("shape_index")
+                require(value is Number && value.toDouble() == value.toInt().toDouble() && value.toInt() in 0..99_999)
+                value.toInt()
+            }
             Maneuver(kind, modifier, Coordinate(position.getDouble(1), position.getDouble(0)),
-                distance.toDouble(), name, exit)
+                distance.toDouble(), name, exit, anchor)
         }
         require(result.first().kind == "depart" && result.last().kind == "arrive")
         result
