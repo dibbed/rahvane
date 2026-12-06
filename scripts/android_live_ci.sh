@@ -10,12 +10,13 @@ printf '%s\n' 'pyvalhalla==3.8.3 --hash=sha256:7dd3277502451df842f7e13f123b607e9
 uv venv --python 3.12 "$work/engine"
 uv pip install --python "$work/engine/bin/python" --require-hashes --no-deps --only-binary=:all: -r "$work/engine-requirements.txt"
 "$work/engine/bin/valhalla_build_config" --mjolnir-tile-dir "$work/tiles" --mjolnir-tile-extract "$work/tiles.tar" --mjolnir-admin "$work/admin.sqlite" --mjolnir-timezone "$work/timezone.sqlite" --mjolnir-concurrency 2 --httpd-service-listen tcp://127.0.0.1:18002 > "$work/valhalla.json"
-"$work/engine/bin/valhalla_build_tiles" -j 2 -c "$work/valhalla.json" "$work/monaco.osm.pbf"
+native="$work/engine/lib/python3.12/site-packages/valhalla/bin"
+"$native/valhalla_build_tiles" -j 2 -c "$work/valhalla.json" "$work/monaco.osm.pbf" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
 osmium tags-filter "$work/monaco.osm.pbf" n/name n/name:fa n/name:en -o "$work/named-nodes.osm.pbf" --overwrite
 osmium export "$work/named-nodes.osm.pbf" --geometry-types=point -f geojson -o "$work/named-nodes.geojson" --overwrite
 bash scripts/prepare_web_map.sh "$work/monaco.osm.pbf" "$work/roads.geojson"
 uv run python -m scripts.build_places --points "$work/named-nodes.geojson" --roads "$work/roads.geojson" --output "$work/places.json"
-"$work/engine/bin/valhalla_service" "$work/valhalla.json" 1 > "$work/engine.log" 2>&1 &
+"$native/valhalla_service" "$work/valhalla.json" 1 > "$work/engine.log" 2>&1 &
 engine=$!
 api=""
 cleanup() {
