@@ -255,7 +255,9 @@ class MainActivity : ComponentActivity() {
         var query by remember { mutableStateOf("") }
         var places by remember { mutableStateOf(emptyList<Place>()) }
         var plan by remember { mutableStateOf<Plan?>(null) }
-        var roadData by remember { mutableStateOf<String?>(null) }
+        var roadData by remember { mutableStateOf<RoadMap?>(null) }
+        val roadCache = remember { RoadCache(filesDir) }
+        var showingOfflineMap by remember { mutableStateOf(false) }
         var selected by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
@@ -287,13 +289,23 @@ class MainActivity : ComponentActivity() {
             ))
         }
         LaunchedEffect(roadData, mapReady) {
-            if (mapReady) style?.getSourceAs<GeoJsonSource>("roads")?.setGeoJson(roadData ?: emptyFeatures())
+            if (mapReady) {
+                val roads = roadData
+                style?.getSourceAs<GeoJsonSource>("roads")?.setGeoJson(roads?.geojson ?: emptyFeatures())
+                if (roads != null && plan == null && roads.east - roads.west < 180 &&
+                    roads.east > roads.west && roads.north > roads.south) {
+                    val bounds = LatLngBounds.Builder().includes(listOf(
+                        LatLng(roads.south, roads.west), LatLng(roads.north, roads.east)
+                    )).build()
+                    map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 36))
+                }
+            }
         }
         LaunchedEffect(plan, mapReady) {
             if (mapReady) plan?.let(::fit)
         }
 
-        fun launchRequest(action: () -> Any, onSuccess: (Any) -> Unit) {
+        fun launchRequest(action: () -> Any?, local: Boolean = false, onSuccess: (Any?) -> Unit) {
             locationRequest?.cancel()
             locationRequest = null
             gpsStatus = ""
@@ -305,7 +317,7 @@ class MainActivity : ComponentActivity() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    message = when ((error as? ApiFailure)?.status) {
+                    message = if (local) "عملیات فایل نقشه ناموفق بود." else when ((error as? ApiFailure)?.status) {
                         401 -> "توکن دسترسی معتبر نیست."
                         429 -> "تعداد درخواست‌ها بیش از حد مجاز است."
                         503 -> "سرویس یا مسیر در دسترس نیست."
@@ -333,7 +345,7 @@ class MainActivity : ComponentActivity() {
                         onStop = ::stopTracking)
                 } else {
                     Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
-                    Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
+                    Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else if (showingOfflineMap) "نقشه ذخیره‌شده؛ احتمال قدیمی بودن" else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
                     Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null }, label = { Text("آدرس سرور") },
                         singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("server"))
@@ -344,9 +356,31 @@ class MainActivity : ComponentActivity() {
                         val address = base
                         val secret = token
                         launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).roads() }) {
-                            roadData = it as String
+                            roadData = it as RoadMap
+                            showingOfflineMap = false
                         }
                     }) { Text("دریافت نقشه محلی") }
+                    if (roadData != null) OutlinedButton(enabled = !busy, onClick = {
+                        val roads = roadData ?: return@OutlinedButton
+                        launchRequest({ roadCache.save(roads) }, local = true) { message = "نقشه در حافظه خصوصی برنامه ذخیره شد." }
+                    }) { Text("ذخیره نقشه برای مشاهده آفلاین") }
+                    OutlinedButton(enabled = !busy, onClick = {
+                        launchRequest({ roadCache.read() }, local = true) { result ->
+                            val roads = result as RoadMap?
+                            if (roads == null) message = "نقشه ذخیره‌شده‌ای وجود ندارد."
+                            else {
+                                plan = null
+                                roadData = roads
+                                showingOfflineMap = true
+                            }
+                        }
+                    }) { Text("نمایش نقشه ذخیره‌شده") }
+                    OutlinedButton(enabled = !busy, onClick = {
+                        launchRequest({ roadCache.delete() }, local = true) {
+                            if (showingOfflineMap) { roadData = null; showingOfflineMap = false }
+                            message = "نقشه ذخیره‌شده حذف شد."
+                        }
+                    }) { Text("حذف نقشه ذخیره‌شده") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
                         FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
