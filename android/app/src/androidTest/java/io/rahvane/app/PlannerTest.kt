@@ -19,6 +19,20 @@ class PlannerTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("معابر نقشه محلی").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText("ذخیره نقشه برای مشاهده آفلاین").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("نقشه در حافظه خصوصی برنامه ذخیره شد.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("token").performScrollTo().performTextReplacement("")
+        rule.onNodeWithText("نمایش نقشه ذخیره‌شده").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("نقشه ذخیره‌شده؛ احتمال قدیمی بودن").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("حذف نقشه ذخیره‌شده").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("نقشه ذخیره‌شده حذف شد.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("token").performScrollTo().performTextReplacement("android-ci")
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
         rule.waitUntil(30_000) {
