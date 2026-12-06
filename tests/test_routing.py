@@ -193,3 +193,23 @@ def test_unconfigured_access_is_closed():
             assert result.status_code == 503
 
     asyncio.run(run())
+
+
+def test_geometry_comparison_is_opt_in():
+    async def run():
+        payload = response()
+        payload["routes"].append(response(210)["routes"][0])
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        ) as client:
+            router = Router([Valhalla(client, "http://localhost:8002")])
+            default = await router.route(RouteRequest(**REQUEST))
+            assert default.comparison is None
+            compared = await router.route(RouteRequest(**REQUEST, compare_geometry=True))
+            assert compared.comparison is not None
+            assert compared.comparison.status == "ok"
+            assert compared.comparison.pairs[0].eta_delta_s == 30
+            assert compared.comparison.pairs[0].frechet_distance_m == 0
+            assert compared.ranking == default.ranking
+
+    asyncio.run(run())
