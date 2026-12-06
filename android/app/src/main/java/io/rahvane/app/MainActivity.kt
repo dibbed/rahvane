@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationListener
 import android.os.Bundle
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
@@ -50,6 +51,13 @@ class MainActivity : ComponentActivity() {
     private var gpsResult by mutableStateOf<Coordinate?>(null)
     private var gpsStatus by mutableStateOf("")
     private var locationRequest: CancellationSignal? = null
+    private var tracking by mutableStateOf(false)
+    private var liveFix by mutableStateOf<GpsFix?>(null)
+    private var liveMarker by mutableStateOf<Coordinate?>(null)
+    private var listener: LocationListener? = null
+    private val trackingPermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { gpsStatus = if (hasPreciseLocation()) "مجوز دریافت شد؛ پایش را شروع کنید." else "پایش به موقعیت دقیق نیاز دارد." }
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { if (hasLocationPermission()) locate() else gpsStatus = "مجوز موقعیت داده نشد." }
@@ -79,7 +87,7 @@ class MainActivity : ComponentActivity() {
                         lineCap("round"), lineJoin("round")
                     ))
                 }
-                for ((id, color) in listOf("origin" to "#196b50", "destination" to "#a94939")) {
+                for ((id, color) in listOf("origin" to "#196b50", "destination" to "#a94939", "gps" to "#2764b1")) {
                     loaded.addSource(GeoJsonSource(id, emptyFeatures()))
                     loaded.addLayer(CircleLayer(id, id).withProperties(
                         circleColor(color), circleRadius(7f), circleStrokeWidth(2f), circleStrokeColor("#ffffff")
@@ -100,6 +108,63 @@ class MainActivity : ComponentActivity() {
     private fun hasLocationPermission() =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasPreciseLocation() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun startTracking(lowPower: Boolean) {
+        if (tracking) return
+        if (!hasPreciseLocation()) {
+            trackingPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            return
+        }
+        val manager = getSystemService(LocationManager::class.java)
+        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            gpsStatus = "GPS خاموش است."
+            return
+        }
+        locationRequest?.cancel()
+        locationRequest = null
+        liveFix = null
+        gpsStatus = ""
+        val callback = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (listener !== this || !tracking) return
+                liveFix = if (location.hasAccuracy() && !location.isMock && location.latitude.isFinite() &&
+                    location.longitude.isFinite() && location.latitude in -90.0..90.0 &&
+                    location.longitude in -180.0..180.0) GpsFix(
+                    Coordinate(location.latitude, location.longitude),
+                    location.accuracy.toDouble(), location.elapsedRealtimeNanos / 1_000_000
+                ) else null
+                gpsStatus = ""
+            }
+
+            override fun onProviderDisabled(provider: String) {
+                if (listener === this) {
+                    liveFix = null
+                    gpsStatus = "GPS در دسترس نیست."
+                }
+            }
+        }
+        try {
+            listener = callback
+            tracking = true
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, if (lowPower) 5000L else 2000L,
+                if (lowPower) 10f else 0f, mainExecutor, callback)
+        } catch (_: SecurityException) {
+            stopTracking()
+            gpsStatus = "مجوز GPS در دسترس نیست."
+        }
+    }
+
+    private fun stopTracking() {
+        val active = listener
+        listener = null
+        tracking = false
+        liveFix = null
+        liveMarker = null
+        if (active != null) getSystemService(LocationManager::class.java).removeUpdates(active)
+    }
 
     private fun requestLocation() {
         if (hasLocationPermission()) locate() else permissions.launch(arrayOf(
@@ -190,6 +255,7 @@ class MainActivity : ComponentActivity() {
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
         var penalty by remember { mutableIntStateOf(0) }
+        var lowPower by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         fun choose(point: Coordinate) {
             if (targetOrigin) origin = format(point) else destination = format(point)
@@ -197,7 +263,7 @@ class MainActivity : ComponentActivity() {
             plan = null
             places = emptyList()
         }
-        SideEffect { pickPoint = { if (!busy) choose(it) } }
+        SideEffect { pickPoint = { if (!busy && !tracking) choose(it) } }
         LaunchedEffect(gpsResult) {
             gpsResult?.let {
                 origin = format(it)
@@ -207,7 +273,14 @@ class MainActivity : ComponentActivity() {
                 gpsResult = null
             }
         }
-        if (mapReady) SideEffect { updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination)) }
+        LaunchedEffect(mapReady, plan, selected, origin, destination) {
+            if (mapReady) updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination))
+        }
+        LaunchedEffect(mapReady, tracking, liveMarker) {
+            if (mapReady) style?.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(collection(
+                if (tracking && liveMarker != null) listOf(feature("Point", pointJson(liveMarker!!))) else emptyList()
+            ))
+        }
         LaunchedEffect(roadData, mapReady) {
             if (mapReady) style?.getSourceAs<GeoJsonSource>("roads")?.setGeoJson(roadData ?: emptyFeatures())
         }
@@ -240,6 +313,20 @@ class MainActivity : ComponentActivity() {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxWidth().weight(0.43f).testTag(if (mapReady) "map-ready" else "map-loading"))
             Column(Modifier.fillMaxWidth().weight(0.57f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val activePlan = plan
+                val endpoint = parseCoordinate(destination)
+                if (tracking && activePlan != null && endpoint != null) {
+                    LiveRoutePanel(activePlan.routes[selected], liveFix, endpoint, base, token, penalty, gpsStatus,
+                        onMarker = { liveMarker = it },
+                        onReroute = { result, from ->
+                            if (tracking) {
+                                origin = format(from)
+                                plan = result
+                                selected = result.ranking.first().index
+                            }
+                        },
+                        onStop = ::stopTracking)
+                } else {
                 Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall)
                 Text(if (roadData == null) "نقشه پایه هنوز دریافت نشده است." else "معابر نقشه محلی", modifier = Modifier.testTag("roads-status"), style = MaterialTheme.typography.bodySmall)
                 Text("© OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
@@ -309,6 +396,16 @@ class MainActivity : ComponentActivity() {
                             label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
                     }
                     Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+                    if (result.routes[selected].geometry.size <= 20_000) {
+                        Row {
+                            Checkbox(checked = lowPower, onCheckedChange = { lowPower = it })
+                            Text("نمونه‌برداری GPS با فاصله بیشتر", modifier = Modifier.weight(1f))
+                        }
+                        Button(enabled = !busy, onClick = { startTracking(lowPower) },
+                            modifier = Modifier.fillMaxWidth().testTag("start-monitoring")) {
+                            Text("شروع پایش آزمایشی")
+                        }
+                    }
                     val maneuvers = result.routes[selected].maneuvers
                     var expanded by remember(result, selected) { mutableStateOf(false) }
                     if (maneuvers.isNotEmpty()) {
@@ -329,15 +426,16 @@ class MainActivity : ComponentActivity() {
                         Text("پیش‌نمایش دستورهای حرکت در دسترس نیست.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                }
             }
         }
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { locationRequest?.cancel(); locationRequest = null; mapView.onPause(); super.onPause() }
+    override fun onPause() { stopTracking(); locationRequest?.cancel(); locationRequest = null; mapView.onPause(); super.onPause() }
     override fun onStop() { mapView.onStop(); super.onStop() }
-    override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { stopTracking(); mapView.onDestroy(); super.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
