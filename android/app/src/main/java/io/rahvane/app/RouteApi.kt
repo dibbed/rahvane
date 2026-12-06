@@ -1,0 +1,142 @@
+package io.rahvane.app
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URI
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
+
+data class Coordinate(val lat: Double, val lon: Double) {
+    init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) }
+    fun json() = JSONObject().put("lat", lat).put("lon", lon)
+}
+
+data class Place(val name: String, val kind: String, val point: Coordinate)
+data class Route(val provider: String, val distance: Double, val duration: Double, val geometry: List<Coordinate>)
+data class RankedRoute(val index: Int, val cost: Double)
+data class Plan(val routes: List<Route>, val ranking: List<RankedRoute>)
+
+fun parseCoordinate(text: String): Coordinate? = runCatching {
+    val digits = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
+    val normalized = text.map { if (it in digits) ('0' + digits.indexOf(it) % 10) else it }
+        .joinToString("").replace('،', ',').replace('٫', '.')
+    val parts = normalized.split(',')
+    require(parts.size == 2)
+    Coordinate(parts[0].trim().toDouble(), parts[1].trim().toDouble())
+}.getOrNull()
+
+fun validateOrigin(text: String, debug: Boolean): String {
+    val uri = URI(text.trim())
+    require(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
+    require(uri.path.isEmpty() || uri.path == "/")
+    require(uri.port == -1 || uri.port in 1..65535)
+    require(uri.scheme == "https" || (debug && uri.scheme == "http" &&
+        uri.host in listOf("127.0.0.1", "10.0.2.2")))
+    return uri.toString().trimEnd('/')
+}
+
+fun boundedRead(stream: InputStream, limit: Int = 8_000_000): String = stream.use { input ->
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        require(out.size() + count <= limit)
+        out.write(buffer, 0, count)
+    }
+    out.toString(Charsets.UTF_8.name())
+}
+
+private fun positive(value: Any): Double {
+    require(value is Number)
+    return value.toDouble().also { require(it.isFinite() && it > 0) }
+}
+
+fun parsePlan(payload: JSONObject): Plan {
+    val raw = payload.getJSONArray("routes")
+    require(raw.length() in 1..9)
+    val routes = (0 until raw.length()).map { i ->
+        val route = raw.getJSONObject(i)
+        val shape = route.getJSONArray("geometry")
+        require(shape.length() in 2..100_000)
+        Route(route.getString("provider"), positive(route.get("distance_m")),
+            positive(route.get("duration_s")), (0 until shape.length()).map { j ->
+                val pair = shape.getJSONArray(j)
+                require(pair.length() == 2 && pair.get(0) is Number && pair.get(1) is Number)
+                Coordinate(pair.getDouble(1), pair.getDouble(0))
+            })
+    }
+    val rawScores = payload.getJSONObject("ranking").getJSONArray("scores")
+    require(rawScores.length() == routes.size)
+    val scores = (0 until rawScores.length()).map { i ->
+        val score = rawScores.getJSONObject(i)
+        val value = score.get("route_index")
+        require(value is Number)
+        val index = value.toInt()
+        require(index.toDouble() == value.toDouble() && index in routes.indices)
+        RankedRoute(index, positive(score.get("cost_s")))
+    }
+    require(scores.map { it.index }.toSet().size == routes.size)
+    return Plan(routes, scores)
+}
+
+class ApiFailure(val status: Int) : Exception("API request failed")
+
+class RouteApi(origin: String, private val token: String, debug: Boolean) {
+    private val base = validateOrigin(origin, debug)
+    init { require(token.isNotBlank() && token.length <= 512 && token.none { it.isISOControl() }) }
+
+    private fun request(path: String, payload: JSONObject? = null): JSONObject {
+        val conn = URI(base + path).toURL().openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = if (payload == null) "GET" else "POST"
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.connectTimeout = 4000
+            conn.readTimeout = 12000
+            conn.setRequestProperty("Authorization", "Bearer " + token)
+            if (payload != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                val body = payload.toString().toByteArray(Charsets.UTF_8)
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use { it.write(body) }
+            }
+            val status = conn.responseCode
+            if (status != 200) throw ApiFailure(status)
+            return JSONObject(boundedRead(conn.inputStream))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun plan(origin: Coordinate, destination: Coordinate, penalty: Int): Plan {
+        require(origin != destination && penalty in 0..300)
+        return parsePlan(request("/v1/routes", JSONObject().put("origin", origin.json())
+            .put("destination", destination.json()).put("alternates", 2)
+            .put("distance_penalty_s_per_km", penalty)))
+    }
+
+    fun roads(): String {
+        val data = request("/v1/map/roads")
+        require(data.getString("type") == "FeatureCollection")
+        require(data.getJSONArray("features").length() in 1..100_000)
+        return data.toString()
+    }
+
+    fun search(query: String): List<Place> {
+        require(query.trim().length in 2..120)
+        val result = request("/v1/places/search", JSONObject().put("query", query.trim()).put("limit", 8))
+        require(result.getString("source") == "openstreetmap")
+        val rows = result.getJSONArray("places")
+        require(rows.length() <= 8)
+        return (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            val point = row.getJSONObject("point")
+            val name = row.getString("name")
+            val kind = row.getString("kind")
+            require(name.isNotBlank() && name.length <= 200 && kind in listOf("point", "road"))
+            Place(name, kind, Coordinate(point.getDouble("lat"), point.getDouble("lon")))
+        }
+    }
+}
