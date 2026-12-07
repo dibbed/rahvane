@@ -1,10 +1,12 @@
-FROM python:3.12-alpine AS base
-RUN apk upgrade --no-cache
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS base
+RUN apk upgrade --no-cache && apk add --no-cache python3 ca-certificates
 
 FROM base AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN pip install --no-cache-dir uv==0.13.4 && uv sync --locked --no-dev
+ENV UV_PYTHON_DOWNLOADS=never
+RUN uv sync --locked --no-dev --python /usr/bin/python3
 
 FROM base
 WORKDIR /app

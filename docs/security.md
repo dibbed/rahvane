@@ -16,3 +16,21 @@ The security workflow audits the locked Python runtime requirements and npm depe
 The one historical Gitleaks exception identifies a constant used by the original loopback-only Docker smoke fixture, introduced in `9be7027`. The current smoke test generates a disposable token. No rules or paths are broadly excluded.
 
 The Alpine runtime removes build-time uv and applies available OS updates. On 2026-12-07 Grype still reported four high-severity sqlite-libs findings (CVE-2026-119586, CVE-2026-119373, CVE-2026-119379, CVE-2026-119374), without a fixed package version. The image scan fails and must remain a deployment gate. Local development checks are not production clearance.
+
+## Alpine 3.25 runtime update
+
+The stable Alpine 3.25 package index on 2026-12-07 listed Python 3.14.10
+and SQLite 3.54.1. The image now uses the distribution Python, with the
+pinned uv executable confined to the build stage. The container smoke
+checks the actual linked SQLite version and confirms the CLI is absent.
+Python tests run on both 3.12 and 3.14 in CI; the runtime dependency audit
+uses 3.14.
+
+SQLite lists 3.54.0 as the fixed release for CVE-2026-119373,
+CVE-2026-119374 and CVE-2026-119379. CVE-2026-119586 concerns the
+command-line shell rather than the core library. Grype has an open
+[report](https://github.com/anchore/grype/issues/3884) about matching
+that CLI finding to Alpine sqlite-libs. See [SQLite advisories](https://www.sqlite.org/cves.html)
+and the [Alpine 3.25 release](https://www.alpinelinux.org/posts/alpine-3.25.0-released/).
+The scan remains a gate: do not infer a clean image from the package
+version or suppress findings before checking the actual image inventory.

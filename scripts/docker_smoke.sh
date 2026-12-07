@@ -23,6 +23,17 @@ container=$(docker run --detach --publish 127.0.0.1::8000 \
   rahvane-smoke)
 test "$(docker exec "$container" id -u)" = 10001
 docker exec "$container" sh -c '! command -v uv >/dev/null 2>&1'
+docker exec "$container" sh -c '! command -v sqlite3 >/dev/null 2>&1'
+docker exec "$container" /app/.venv/bin/python -c '
+import sqlite3
+import sys
+print("Python", sys.version.split()[0], "SQLite", sqlite3.sqlite_version)
+assert sqlite3.sqlite_version_info >= (3, 54, 0), "SQLite runtime must include upstream fixes"
+with sqlite3.connect(":memory:") as db:
+    db.execute("CREATE TABLE smoke (value INTEGER)")
+    db.execute("INSERT INTO smoke VALUES (1)")
+    assert db.execute("SELECT value FROM smoke").fetchone() == (1,)
+'
 test "$(docker inspect --format '{{(index .Mounts 0).RW}}' "$container")" = false
 
 url="http://$(docker port "$container" 8000/tcp)"
