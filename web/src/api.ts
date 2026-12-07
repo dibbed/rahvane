@@ -57,7 +57,7 @@ function validResult(value: unknown): value is RouteResult {
 }
 
 export class RouteError extends Error {
-  constructor(public readonly status: number) {
+  constructor(public readonly status: number, public readonly noRoute = false) {
     super("Route request failed");
   }
 }
@@ -71,7 +71,13 @@ export async function fetchRoutes(
     body: JSON.stringify({ origin, destination, alternates: 2, distance_penalty_s_per_km: penalty }),
     credentials: "omit", cache: "no-store", redirect: "error", signal,
   });
-  if (!response.ok) throw new RouteError(response.status);
+  if (!response.ok) {
+    const body = response.status === 503 ? await response.json().catch(() => null) : null;
+    const providers: unknown = body?.detail?.providers;
+    const noRoute = Array.isArray(providers) && providers.length > 0 &&
+      providers.every((provider) => provider?.status === "no_route");
+    throw new RouteError(response.status, noRoute);
+  }
   const data: unknown = await response.json();
   if (!validResult(data)) throw new RouteError(502);
   return data;

@@ -144,7 +144,7 @@ class Valhalla:
                     if len(body) > 8_000_000:
                         raise ProviderError("invalid_response")
                 data = json.loads(body)
-            if data.get("code") == "NoRoute":
+            if data.get("code") in ("NoRoute", "NoSegment"):
                 raise ProviderError("no_route")
             if response.status_code != 200 or data["code"] != "Ok":
                 raise ProviderError("invalid_response")
