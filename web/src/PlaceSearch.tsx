@@ -4,11 +4,13 @@ import { fetchPlaces, RouteError, type Place, type Point } from "./api";
 type Props = {
   token: string;
   target: "origin" | "destination";
+  origin: Point | null;
   onChoose: (point: Point) => void;
 };
 
-export function PlaceSearch({ token, target, onChoose }: Props) {
+export function PlaceSearch({ token, target, origin, onChoose }: Props) {
   const [query, setQuery] = useState("");
+  const [preferNearby, setPreferNearby] = useState(false);
   const [places, setPlaces] = useState<Place[]>([]);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
@@ -25,7 +27,7 @@ export function PlaceSearch({ token, target, onChoose }: Props) {
   useEffect(() => {
     reset();
     return () => { active.current?.abort(); active.current = null; };
-  }, [token, target]);
+  }, [token, target, origin, preferNearby]);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -43,7 +45,7 @@ export function PlaceSearch({ token, target, onChoose }: Props) {
     setPending(true);
     const timeout = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const results = await fetchPlaces(query.trim(), token.trim(), controller.signal);
+      const results = await fetchPlaces(query.trim(), token.trim(), controller.signal, preferNearby ? origin : null);
       if (active.current !== controller) return;
       setPlaces(results);
       if (!results.length) setMessage("در داده‌های محلی نتیجه‌ای پیدا نشد.");
@@ -64,6 +66,8 @@ export function PlaceSearch({ token, target, onChoose }: Props) {
     <form onSubmit={search}>
       <label htmlFor="place-query">جستجوی مکان</label>
       <p className="muted">انتخاب برای {target === "origin" ? "مبدا" : "مقصد"} · داده OSM محلی</p>
+      <label className="muted"><input type="checkbox" checked={preferNearby && origin !== null}
+        disabled={origin === null} onChange={(event) => setPreferNearby(event.target.checked)} /> مرتب‌سازی بر اساس نزدیکی به مبدا</label>
       <div className="search-row">
         <input id="place-query" value={query} maxLength={120} placeholder="نام خیابان یا مکان"
           onChange={(event) => { reset(); setQuery(event.target.value); }} />
