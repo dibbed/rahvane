@@ -149,8 +149,11 @@ class PlannerTest {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("route-0").performScrollTo().assertIsSelected()
-        rule.waitUntil(20_000) { routeLineVisible() }
-        capture("planner-route.png")
+        try {
+            rule.waitUntil(20_000) { routeLineVisible() }
+        } finally {
+            capture("planner-route.png")
+        }
         rule.onNodeWithTag("route-1").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithTag("route-0").assertIsNotSelected()
         rule.onNodeWithTag("route-0").performScrollTo().performClick().assertIsSelected()

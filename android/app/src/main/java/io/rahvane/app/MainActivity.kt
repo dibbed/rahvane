@@ -50,7 +50,6 @@ import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
@@ -58,6 +57,10 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -282,45 +285,34 @@ class MainActivity : ComponentActivity() {
     private fun emptyFeatures() = JSONObject().put("type", "FeatureCollection")
         .put("features", JSONArray()).toString()
 
-    private fun collection(features: List<JSONObject>) = JSONObject().put("type", "FeatureCollection")
-        .put("features", JSONArray(features)).toString()
-
-    private fun feature(type: String, coordinates: JSONArray) = JSONObject()
-        .put("type", "Feature").put("properties", JSONObject())
-        .put("geometry", JSONObject().put("type", type).put("coordinates", coordinates))
-
-    private fun pointJson(point: Coordinate) = JSONArray(listOf(point.lon, point.lat))
-
     private fun updateMap(plan: Plan?, selected: Int, origin: Coordinate?, destination: Coordinate?) {
         val current = style ?: return
         val lines = plan?.routes.orEmpty().map { route ->
-            feature("LineString", JSONArray(route.geometry.map(::pointJson)))
+            Feature.fromGeometry(LineString.fromLngLats(route.geometry.map { Point.fromLngLat(it.lon, it.lat) }))
         }
-        current.getSourceAs<GeoJsonSource>("alternates")?.setGeoJson(collection(
-            lines.filterIndexed { index, _ -> index != selected }
-        ))
-        current.getSourceAs<GeoJsonSource>("selected")?.setGeoJson(collection(
-            lines.filterIndexed { index, _ -> index == selected }
-        ))
+        for ((id, features) in listOf(
+            "alternates" to lines.filterIndexed { index, _ -> index != selected },
+            "selected" to lines.filterIndexed { index, _ -> index == selected },
+        )) {
+            current.getSourceAs<GeoJsonSource>(id)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
         for ((id, point) in listOf("origin" to origin, "destination" to destination)) {
-            current.getSourceAs<GeoJsonSource>(id)?.setGeoJson(collection(
-                if (point == null) emptyList() else listOf(feature("Point", pointJson(point)))
-            ))
+            val features = if (point == null) emptyList() else
+                listOf(Feature.fromGeometry(Point.fromLngLat(point.lon, point.lat)))
+            current.getSourceAs<GeoJsonSource>(id)?.setGeoJson(FeatureCollection.fromFeatures(features))
         }
     }
 
     private fun fit(plan: Plan) {
         val points = plan.routes.flatMap { it.geometry }.distinct()
         if (points.size < 2) return
-        val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
-        fitBounds(bounds)
+        fitPoints(points)
     }
 
-    private fun fitBounds(bounds: LatLngBounds) {
-        val shortSide = minOf(mapView.width, mapView.height)
-        if (shortSide < 96) return
-        val padding = (shortSide / 6).coerceIn(12, 48)
-        map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
+    private fun fitPoints(points: List<Coordinate>) {
+        val density = resources.displayMetrics.density
+        val camera = routeCamera(points, mapView.width / density, mapView.height / density) ?: return
+        map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(camera.center.lat, camera.center.lon), camera.zoom))
     }
 
     private fun format(point: Coordinate) = String.format(Locale.US, "%.5f, %.5f", point.lat, point.lon)
@@ -428,9 +420,7 @@ class MainActivity : ComponentActivity() {
                 fit(result)
             } else if (roads != null && roads.east - roads.west < 180 &&
                 roads.east > roads.west && roads.north > roads.south) {
-                fitBounds(LatLngBounds.Builder().includes(listOf(
-                    LatLng(roads.south, roads.west), LatLng(roads.north, roads.east)
-                )).build())
+                fitPoints(listOf(Coordinate(roads.south, roads.west), Coordinate(roads.north, roads.east)))
             }
         }
 
