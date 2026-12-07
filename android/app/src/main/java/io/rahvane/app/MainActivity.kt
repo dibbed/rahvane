@@ -496,7 +496,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(plan, selected) {
-            if (navigation.phase != NavigationPhase.IDLE) stopGpsPreview()
+            if (navigation.phase != NavigationPhase.IDLE &&
+                navigation.route !== plan?.routes?.getOrNull(selected)) stopGpsPreview()
             stopSpeechPreview()
         }
         LaunchedEffect(previewFreshUntilNs) {
@@ -601,7 +602,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(pendingReroute) {
-            val (oldRoute, sample) = pendingReroute ?: return@LaunchedEffect
+            val pending = pendingReroute ?: return@LaunchedEffect
+            val (oldRoute, sample) = pending
             val endpoint = parseCoordinate(destination)
             val now = SystemClock.elapsedRealtime()
             if (!previewActive || !activityResumed || busy || !useOffline ||
@@ -612,15 +614,46 @@ class MainActivity : ComponentActivity() {
                 publishNavigation()
                 return@LaunchedEffect
             }
-            // One automatic local recalculation, then require another explicit preview start.
-            stopGpsPreview()
-            origin = format(sample.point)
-            originName = "موقعیت فعلی"
-            plan = null
-            launchRequest({ offlinePlanner.plan(sample.point, endpoint) }, local = true, operation = RouteOperation.REROUTING) {
-                plan = it as Plan
-                selected = 0
-                message = "مسیر آفلاین دوباره محاسبه شد. برای ادامه پایش، آن را دوباره شروع کنید."
+            val operation = routeOperations.begin(RouteOperation.REROUTING) ?: return@LaunchedEffect
+            val ticket = navigationSession.beginReroute(pending, now)
+            if (ticket == null) {
+                routeOperations.finish(operation, false)
+                return@LaunchedEffect
+            }
+            val planner = offlinePlanner
+            busy = true
+            messageIsError = false
+            message = "در حال محاسبه مجدد مسیر آفلاین"
+            publishNavigation()
+            // The pending effect may be retired by the next fix; work belongs to the activity scope.
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) { planner.plan(sample.point, endpoint) }
+                    val current = routeOperations.finish(operation, activityResumed)
+                    val route = result.routes.singleOrNull()
+                    if (current && navigationSession.finishReroute(ticket, route, endpoint, SystemClock.elapsedRealtime())) {
+                        origin = format(sample.point)
+                        originName = "موقعیت هنگام محاسبه مجدد"
+                        plan = result
+                        selected = 0
+                        message = "مسیر آفلاین به‌روزرسانی شد؛ پایش ادامه دارد."
+                    } else if (current) {
+                        messageIsError = true
+                        message = "مسیر جدید با موقعیت فعلی سازگار نیست؛ مسیر قبلی حفظ شد."
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (routeOperations.finish(operation, activityResumed)) {
+                        navigationSession.finishReroute(ticket, null, endpoint, SystemClock.elapsedRealtime())
+                        messageIsError = true
+                        message = "محاسبه مجدد ناموفق بود؛ مسیر قبلی حفظ شد."
+                    }
+                } finally {
+                    routeOperations.finish(operation, false)
+                    publishNavigation()
+                    busy = false
+                }
             }
         }
         LaunchedEffect(useOffline, activeRegion, packRevision) {
@@ -1137,11 +1170,11 @@ class MainActivity : ComponentActivity() {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Checkbox(checked = autoReroute, enabled = navigation.phase !in listOf(NavigationPhase.RUNNING, NavigationPhase.PAUSED) && !busy,
                                                         onCheckedChange = { autoReroute = it }, modifier = Modifier.testTag("auto-reroute"))
-                                                    Text("یک مسیریابی مجدد خودکار آفلاین در هر پایش", modifier = Modifier.weight(1f))
+                                                    Text("مسیریابی مجدد آفلاین خودکار (حداکثر ۶ تلاش در هر جلسه)", modifier = Modifier.weight(1f))
                                                 }
                                             }
                                             OutlinedButton(
-                                                enabled = !busy,
+                                                enabled = !busy || previewActive,
                                                 modifier = Modifier.testTag("gps-preview"),
                                                 onClick = {
                                                     if (previewActive) stopGpsPreview()
@@ -1156,12 +1189,14 @@ class MainActivity : ComponentActivity() {
                                                 })
                                             }
                                             if (navigation.phase == NavigationPhase.RUNNING) {
-                                                TextButton(onClick = ::pauseGpsPreview, enabled = !busy,
+                                                TextButton(onClick = ::pauseGpsPreview, enabled = !busy || navigation.rerouting,
                                                     modifier = Modifier.testTag("gps-pause")) { Text("توقف موقت پایش") }
                                             } else if (navigation.phase == NavigationPhase.PAUSED) {
                                                 TextButton(onClick = ::stopGpsPreview, enabled = !busy,
                                                     modifier = Modifier.testTag("gps-end")) { Text("پایان پایش") }
                                             }
+                                            if (navigation.rerouting) Text("در حال محاسبه مسیر جدید؛ تخمین قبلی معتبر نیست.",
+                                                modifier = Modifier.testTag("reroute-active"))
                                             if (previewStatus.isNotEmpty()) Text(previewStatus)
                                             if (previewActive) {
                                                 Text(if (navigation.roadContextChecked)

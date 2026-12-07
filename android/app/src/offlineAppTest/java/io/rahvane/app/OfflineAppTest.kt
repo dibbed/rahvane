@@ -166,6 +166,31 @@ class OfflineAppTest {
         assertDisconnected()
     }
 
+    @Test fun reroutesAnActiveSessionUsingTheNativeGraphWithoutNetwork() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val region = OfflinePlanner.regions(context).single { it.id == "gorgan-261205" }
+        val planner = OfflinePlanner(context, region)
+        val destination = Coordinate(36.85, 54.44)
+        val old = planner.plan(Coordinate(36.84, 54.43), destination).routes.single()
+        // Public graph fixture: sample a snapped point well away from the original route.
+        val sample = planner.plan(Coordinate(36.85, 54.43), destination).routes.single().geometry.first()
+        assertTrue(distanceToRoute(sample, old.geometry) > 100)
+        val session = NavigationSession()
+        session.start(old, 1000, true)
+        for (t in listOf(2000L, 5000L, 8000L)) session.update(GpsFix(sample, 8.0, t), t)
+        val ticket = requireNotNull(session.beginReroute(requireNotNull(session.snapshot.pending), 8000))
+        val replacement = planner.plan(sample, destination).routes.single()
+        assertTrue(session.finishReroute(ticket, replacement, destination, 9000))
+        assertSame(replacement, session.snapshot.route)
+        assertEquals(NavigationPhase.RUNNING, session.snapshot.phase)
+        assertFalse(session.snapshot.rerouting)
+        session.update(GpsFix(sample, 8.0, 10000), 10000)
+        assertNotNull(session.snapshot.progress)
+        android.util.Log.i("RahvaneTest", "nativeReroute oldM=${old.distance} newM=${replacement.distance}")
+        assertDisconnected()
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()

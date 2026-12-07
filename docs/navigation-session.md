@@ -2,14 +2,14 @@
 
 The existing experimental planner now owns a single session for one selected
 route. The session holds the route identity, progress, proximity status and
-pending one-shot reroute. The activity still owns GPS registration and
+pending and in-flight bounded reroute. The activity still owns GPS registration and
 permission checks.
 
 - Idle starts a new session only on an explicit user action.
 - Running accepts fresh, ordered GPS fixes after the start time.
 - Paused unregisters GPS and drops progress, arrival and reroute evidence.
   Resume requires the same route instance and fresh fixes; it does not
-  rearm a previously consumed automatic reroute.
+  reset the session retry budget or cooldown.
 - Arrived is a candidate for reaching the end of the snapped route shape,
   not confirmation of the driven road or actual requested destination.
   Three reliable near-end fixes spanning at least six seconds and within
@@ -20,10 +20,10 @@ permission checks.
   after process death. Planning and rerouting use mutually exclusive
   foreground tickets; a result from a retired ticket is ignored.
 
-One-shot local rerouting remains deliberately limited to the existing
-consent and coverage checks. Continuous rerouting, segment-based ETA,
-graph matching, spoken live turns and background navigation are later
-phases. The proximity and arrival thresholds are provisional, not validated
+Repeated local rerouting remains bounded by explicit consent, coverage,
+fresh departure evidence, a per-session budget and backoff. See
+[Smart rerouting](smart-rerouting.md). Spoken live turns and background
+navigation remain separate phases. The proximity and arrival thresholds are provisional, not validated
 against physical trips.
 
 ## Acceptance

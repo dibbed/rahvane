@@ -10,6 +10,7 @@ internal data class NavigationSnapshot(
     val pending: Pair<Route, GpsFix>? = null,
     val heading: Double? = null,
     val roadContextChecked: Boolean = false,
+    val rerouting: Boolean = false,
 )
 
 /** Foreground-only session. The activity owns registration and lifecycle, not this state. */
@@ -18,8 +19,10 @@ internal class NavigationSession {
         private set
     private var monitor: RouteMonitor? = null
     private var progress: RouteProgress? = null
-    private var gate = OneShotRerouteGate(false)
+    private var gate = ReroutePolicy(false)
     private var track = GpsTrack()
+    private var activeReroute: RerouteTicket? = null
+    private var latestFix: GpsFix? = null
     private var roadContext: RoadAmbiguityIndex? = null
     private var startedMs = 0L
     private var arrivalStart: Long? = null
@@ -31,8 +34,10 @@ internal class NavigationSession {
         val estimator = RouteProgress(route)
         monitor = RouteMonitor(route.geometry)
         progress = estimator
-        gate = OneShotRerouteGate(autoReroute)
+        gate = ReroutePolicy(autoReroute)
         track = GpsTrack()
+        activeReroute = null
+        latestFix = null
         roadContext = roads
         startedMs = nowMs
         clearArrival()
@@ -58,8 +63,10 @@ internal class NavigationSession {
         snapshot = NavigationSnapshot()
         monitor = null
         progress = null
-        gate = OneShotRerouteGate(false)
+        gate = ReroutePolicy(false)
         track = GpsTrack()
+        activeReroute = null
+        latestFix = null
         roadContext = null
         clearArrival()
     }
@@ -68,12 +75,52 @@ internal class NavigationSession {
         if (snapshot.phase != NavigationPhase.RUNNING) return
         monitor?.resetEvidence()
         if (resetTrack) track.reset()
+        latestFix = null
+        activeReroute = null
         clearArrival()
-        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null, heading = null)
+        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null, heading = null, rerouting = false)
     }
 
     fun discardReroute() {
         snapshot = snapshot.copy(pending = null)
+    }
+
+    fun beginReroute(pending: Pair<Route, GpsFix>, nowMs: Long): RerouteTicket? {
+        if (snapshot.phase != NavigationPhase.RUNNING || activeReroute != null ||
+            snapshot.pending !== pending || snapshot.route !== pending.first ||
+            snapshot.status != RouteStatus.OFF_ROUTE || !freshFix(pending.second, nowMs)) return null
+        return RerouteTicket(pending.first, pending.second).also {
+            activeReroute = it
+            snapshot = snapshot.copy(pending = null, rerouting = true, progress = null)
+        }
+    }
+
+    fun finishReroute(ticket: RerouteTicket, replacement: Route?, destination: Coordinate, nowMs: Long): Boolean {
+        if (activeReroute !== ticket || snapshot.phase != NavigationPhase.RUNNING ||
+            snapshot.route !== ticket.route) return false
+        activeReroute = null
+        snapshot = snapshot.copy(rerouting = false)
+        val fix = latestFix
+        val valid = replacement?.takeIf {
+            fix != null && snapshot.status == RouteStatus.OFF_ROUTE && freshFix(fix, nowMs) &&
+                separation(fix.point, ticket.sample.point) <= 100 &&
+                it.provider == "valhalla_offline" && it.geometry.size in 2..20_000 &&
+                separation(it.geometry.first(), ticket.sample.point) <= 100 &&
+                separation(it.geometry.last(), destination) <= 100 &&
+                distanceToRoute(fix.point, it.geometry) <= fix.accuracyM + 15
+        }
+        val estimator = valid?.let { runCatching { RouteProgress(it) }.getOrNull() }
+        if (valid == null || estimator == null) {
+            gate.failed(nowMs)
+            monitor?.resetEvidence()
+            return false
+        }
+        gate.succeeded(nowMs)
+        monitor = RouteMonitor(valid.geometry)
+        progress = estimator
+        clearArrival()
+        snapshot = NavigationSnapshot(NavigationPhase.RUNNING, valid, roadContextChecked = roadContext != null)
+        return true
     }
 
     private fun clearArrival() {
@@ -93,6 +140,7 @@ internal class NavigationSession {
             invalidate(resetTrack = false)
             return
         }
+        latestFix = fix
         val route = requireNotNull(snapshot.route)
         val proximity = requireNotNull(monitor).update(fix, nowMs)
         val estimate = progress?.estimate(fix, nowMs, proximity, tracked, roadContext)
@@ -106,6 +154,8 @@ internal class NavigationSession {
             arrivalLast = fix.elapsedMs
             if (arrivalCount >= 3 && fix.elapsedMs - requireNotNull(arrivalStart) >= 6000) {
                 snapshot = NavigationSnapshot(NavigationPhase.ARRIVED, route, status)
+                activeReroute = null
+                latestFix = null
                 monitor = null
                 progress = null
                 track.reset()
@@ -114,7 +164,12 @@ internal class NavigationSession {
                 return
             }
         } else clearArrival()
-        val pending = if (gate.accept(status, fix, nowMs, true)) route to fix else null
-        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending, heading = tracked.heading)
+        // A pending ticket is kept only while departure evidence stays valid.
+        if (status != RouteStatus.OFF_ROUTE) activeReroute = null
+        val pending = if (status == RouteStatus.OFF_ROUTE && activeReroute == null) {
+            snapshot.pending?.takeIf { freshFix(it.second, nowMs) }
+                ?: if (gate.reserve(nowMs)) route to fix else null
+        } else null
+        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending, heading = tracked.heading, rerouting = activeReroute != null)
     }
 }

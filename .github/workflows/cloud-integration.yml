@@ -1,7 +1,7 @@
 name: Cloud integration
 on:
   push:
-    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails, feature/android-map-visibility, feature/offline-gorgan-app, feature/mobile-navigation-controls, feature/offline-foundation, feature/navigation-session, feature/gps-intelligence]
+    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails, feature/android-map-visibility, feature/offline-gorgan-app, feature/mobile-navigation-controls, feature/offline-foundation, feature/navigation-session, feature/gps-intelligence, feature/smart-rerouting]
   pull_request:
     branches: [main, development]
     paths:
