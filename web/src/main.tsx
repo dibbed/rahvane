@@ -101,7 +101,7 @@ function App() {
         <label htmlFor="token" className="field">توکن بک‌اند
           <input id="token" type="password" dir="ltr" autoComplete="off" value={token} onChange={(e) => { clearResult(); setToken(e.target.value); }} />
         </label>
-        <PlaceSearch token={token} target={pick} onChoose={choosePoint} />
+        <PlaceSearch token={token} target={pick} origin={origin} onChoose={choosePoint} />
         <form onSubmit={submit}>
           <div className="point-row">
             <span className="point-dot start" />
