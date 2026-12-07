@@ -3,7 +3,9 @@ package io.rahvane.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.SystemClock
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -51,6 +54,18 @@ class MainActivity : ComponentActivity() {
     private var gpsResult by mutableStateOf<Coordinate?>(null)
     private var gpsStatus by mutableStateOf("")
     private var locationRequest: CancellationSignal? = null
+    private val gpsPreview = ForegroundSession<Location?>()
+    private var previewMonitor: RouteMonitor? = null
+    private var previewActive by mutableStateOf(false)
+    private var previewStatus by mutableStateOf("")
+    private var previewFreshUntilNs by mutableLongStateOf(0L)
+    private var activityResumed = false
+    private val previewPermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        previewStatus = if (hasPreciseLocation()) "مجوز داده شد؛ برای شروع دوباره دکمه را بزنید."
+            else "این پیش‌نمایش به مجوز موقعیت دقیق نیاز دارد."
+    }
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { if (hasLocationPermission()) locate() else gpsStatus = "مجوز موقعیت داده نشد." }
@@ -102,7 +117,90 @@ class MainActivity : ComponentActivity() {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    private fun hasPreciseLocation() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    private fun isMock(location: Location): Boolean =
+        if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
+
+    private fun startGpsPreview(shape: List<Coordinate>) {
+        if (!BuildConfig.GPS_PREVIEW || !activityResumed || gpsPreview.isActive) return
+        if (!hasPreciseLocation()) {
+            previewPermission.launch(arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            ))
+            return
+        }
+        val manager = getSystemService(LocationManager::class.java)
+        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            previewStatus = "GPS خاموش است."
+            return
+        }
+        locationRequest?.cancel()
+        locationRequest = null
+        if (shape.size !in 2..20_000) {
+            previewStatus = "خط این مسیر برای پایش آزمایشی مناسب نیست."
+            return
+        }
+        val monitor = RouteMonitor(shape)
+        previewMonitor = monitor
+        previewStatus = "در انتظار نمونهٔ تازه GPS"
+        try {
+            gpsPreview.start(register = { accept ->
+                val callback = object : LocationListener {
+                    override fun onLocationChanged(location: Location) = accept(location)
+                    override fun onProviderDisabled(provider: String) {
+                        if (provider == LocationManager.GPS_PROVIDER) accept(null)
+                    }
+                }
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 0f, mainExecutor, callback)
+                val unregister: () -> Unit = { manager.removeUpdates(callback) }
+                unregister
+            }) { location ->
+                if (location == null || !hasPreciseLocation()) {
+                    stopGpsPreview()
+                    previewStatus = "GPS یا مجوز موقعیت در دسترس نیست."
+                } else {
+                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    val deadline = if (activityResumed && !isMock(location) && location.hasAccuracy() &&
+                        location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0
+                    ) previewFixDeadlineNs(location.elapsedRealtimeNanos, nowNs, location.accuracy) else null
+                    previewFreshUntilNs = deadline ?: 0L
+                    if (deadline == null) {
+                        monitor.resetEvidence()
+                        previewStatus = "نمونه برای پایش قابل استفاده نیست."
+                    } else {
+                        val sample = GpsFix(Coordinate(location.latitude, location.longitude),
+                            location.accuracy.toDouble(), location.elapsedRealtimeNanos / 1_000_000L)
+                        previewStatus = when (monitor.update(sample, nowNs / 1_000_000L)) {
+                            RouteStatus.NEAR_ROUTE -> "نزدیک خط مسیر؛ خیابان تأیید نشده."
+                            RouteStatus.UNCERTAIN -> "موقعیت نسبت به مسیر نامطمئن است."
+                            RouteStatus.OFF_ROUTE -> "احتمال فاصله گرفتن از خط مسیر."
+                        }
+                    }
+                }
+            }
+            previewActive = gpsPreview.isActive
+        } catch (_: SecurityException) {
+            stopGpsPreview()
+            previewStatus = "مجوز GPS در دسترس نیست."
+        } catch (_: IllegalArgumentException) {
+            stopGpsPreview()
+            previewStatus = "GPS در دسترس نیست."
+        }
+    }
+
+    private fun stopGpsPreview() {
+        previewActive = false
+        previewStatus = ""
+        previewFreshUntilNs = 0L
+        previewMonitor = null
+        gpsPreview.stop()
+    }
+
     private fun requestLocation() {
+        stopGpsPreview()
         if (hasLocationPermission()) locate() else permissions.launch(arrayOf(
             Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
         ))
@@ -230,6 +328,19 @@ class MainActivity : ComponentActivity() {
                         LatLng(roads.south, roads.west), LatLng(roads.north, roads.east)
                     )).build()
                     map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 36))
+                }
+            }
+        }
+        LaunchedEffect(plan, selected) { if (gpsPreview.isActive) stopGpsPreview() }
+        LaunchedEffect(previewFreshUntilNs) {
+            val deadline = previewFreshUntilNs
+            if (deadline > 0) {
+                val remainingNs = (deadline - SystemClock.elapsedRealtimeNanos()).coerceAtLeast(0L)
+                delay(remainingNs / 1_000_000L + 1L)
+                if (gpsPreview.isActive && previewFreshUntilNs == deadline) {
+                    previewMonitor?.resetEvidence()
+                    previewStatus = "آخرین نمونه دیگر تازه نیست."
+                    previewFreshUntilNs = 0L
                 }
             }
         }
@@ -365,6 +476,19 @@ class MainActivity : ComponentActivity() {
                             label = { Text(String.format(Locale.US, "%.1f km | %.1f min | %s", route.distance / 1000, route.duration / 60, route.provider)) })
                     }
                     Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+                    if (BuildConfig.GPS_PREVIEW) {
+                        OutlinedButton(
+                            enabled = !busy,
+                            modifier = Modifier.testTag("gps-preview"),
+                            onClick = {
+                                if (previewActive) stopGpsPreview()
+                                else startGpsPreview(result.routes[selected].geometry)
+                            },
+                        ) {
+                            Text(if (previewActive) "توقف پایش محلی GPS" else "شروع آزمایشی پایش محلی GPS")
+                        }
+                        if (previewStatus.isNotEmpty()) Text(previewStatus)
+                    }
                     val maneuvers = result.routes[selected].maneuvers
                     var expanded by remember(result, selected) { mutableStateOf(false) }
                     if (maneuvers.isNotEmpty()) {
@@ -390,8 +514,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { locationRequest?.cancel(); locationRequest = null; mapView.onPause(); super.onPause() }
+    override fun onResume() { super.onResume(); activityResumed = true; mapView.onResume() }
+    override fun onPause() {
+        activityResumed = false
+        stopGpsPreview()
+        locationRequest?.cancel()
+        locationRequest = null
+        mapView.onPause()
+        super.onPause()
+    }
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }

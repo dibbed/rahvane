@@ -26,6 +26,15 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildTypes {
+        debug {
+            buildConfigField(
+                "boolean", "GPS_PREVIEW",
+                (providers.gradleProperty("rahvaneGpsPreview").orNull == "true").toString(),
+            )
+        }
+        release { buildConfigField("boolean", "GPS_PREVIEW", "false") }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
