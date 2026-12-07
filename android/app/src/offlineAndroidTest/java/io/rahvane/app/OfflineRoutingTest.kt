@@ -73,7 +73,7 @@ class OfflineRoutingTest {
             Valhalla(context, config).use { engine ->
                 endpoints.forEach { (from, to) ->
                     val request = requireNotNull(requestAdapter.fromJson(
-                        """{"locations":[${from},${to}],"costing":"auto","units":"kilometers"}"""
+                        """{"locations":[${from},${to}],"costing":"auto","units":"km"}"""
                     ))
                     val result = engine.route(request) as ValhallaResponse.Json
                     val trip = JSONObject(responseAdapter.toJson(result.jsonResponse)).getJSONObject("trip")
