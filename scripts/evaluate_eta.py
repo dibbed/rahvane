@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--cutoff", required=True, help="Timezone-aware ISO 8601 timestamp")
     parser.add_argument("--min-train", type=int, default=20)
     parser.add_argument("--bootstrap-samples", type=int, default=0)
+    parser.add_argument("--compare-providers", nargs=2, metavar=("LEFT", "RIGHT"))
     args = parser.parse_args()
     try:
         cutoff = datetime.fromisoformat(args.cutoff)
@@ -22,7 +23,10 @@ def main():
         if len(body) > 16_000_000:
             raise ValueError("Observation file exceeds size limit")
         rows = TypeAdapter(list[Observation]).validate_json(body)
-        report = evaluate(rows, cutoff, args.min_train, bootstrap_samples=args.bootstrap_samples)
+        report = evaluate(
+            rows, cutoff, args.min_train, bootstrap_samples=args.bootstrap_samples,
+            compare_providers=tuple(args.compare_providers) if args.compare_providers else None,
+        )
     except (OSError, ValidationError, ValueError):
         # Validation errors can include the original input. Keep trip records out of logs.
         parser.error("Cannot evaluate input; check the observation schema, timestamps and split.")
