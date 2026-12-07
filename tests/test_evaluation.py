@@ -226,3 +226,35 @@ def test_provider_comparison_excludes_different_prediction_times():
     ).provider_comparison
     assert comparison.matched_count == 0
     assert comparison.inconsistent_count == 1
+
+
+def test_shared_eta_baselines_are_computed_per_trip_not_from_aggregate_errors():
+    rows = [
+        observation("a", 1, 80, 100),
+        observation("a", 1, 120, 100, "other"),
+        observation("b", 2, 140, 100),
+        observation("b", 2, 100, 100, "other"),
+        observation("unmatched", 3, 10, 500),
+        observation("inconsistent", 4, 100, 120),
+        observation("inconsistent", 4, 100, 130, "other"),
+    ]
+    comparison = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other")
+    ).provider_comparison
+    assert comparison.matched_count == 2
+    assert comparison.average_eta_baseline.count == 2
+    assert comparison.average_eta_baseline.mae_s == 10
+    assert comparison.average_eta_baseline.mean_signed_error_s == -10
+    assert comparison.lowest_eta_baseline.mae_s == 10
+    assert comparison.lowest_eta_baseline.mean_signed_error_s == 10
+    assert comparison.left_baseline.mae_s == 30
+    assert comparison.right_baseline.mae_s == 10
+
+
+def test_shared_eta_baselines_are_null_without_comparable_trips():
+    rows = [observation("a", 1, 100, 120), observation("b", 1, 100, 120, "other")]
+    result = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other")
+    ).provider_comparison
+    assert result.average_eta_baseline is None
+    assert result.lowest_eta_baseline is None

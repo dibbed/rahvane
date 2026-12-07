@@ -64,6 +64,8 @@ class ProviderComparison(BaseModel):
     inconsistent_count: int
     left_baseline: ErrorMetrics | None
     right_baseline: ErrorMetrics | None
+    average_eta_baseline: ErrorMetrics | None
+    lowest_eta_baseline: ErrorMetrics | None
     mae_gain_s: float | None
     paired_gain: PairedGain | None
 
@@ -114,6 +116,8 @@ def compare_provider_holdouts(
     right_rows = {row.trip_id: row for row in holdout.get(right, [])}
     left_errors = []
     right_errors = []
+    average_errors = []
+    lowest_errors = []
     inconsistent = 0
     for trip_id in sorted(left_rows.keys() & right_rows.keys()):
         a, b = left_rows[trip_id], right_rows[trip_id]
@@ -122,6 +126,8 @@ def compare_provider_holdouts(
             continue
         left_errors.append(a.actual_s - a.predicted_s)
         right_errors.append(b.actual_s - b.predicted_s)
+        average_errors.append(a.actual_s - (a.predicted_s + b.predicted_s) / 2)
+        lowest_errors.append(a.actual_s - min(a.predicted_s, b.predicted_s))
     gain = (
         mean(abs(a) - abs(b) for a, b in zip(left_errors, right_errors, strict=True))
         if left_errors else None
@@ -135,6 +141,8 @@ def compare_provider_holdouts(
         inconsistent_count=inconsistent,
         left_baseline=error_metrics(left_errors),
         right_baseline=error_metrics(right_errors),
+        average_eta_baseline=error_metrics(average_errors),
+        lowest_eta_baseline=error_metrics(lowest_errors),
         mae_gain_s=gain,
         paired_gain=paired_gain(left_errors, right_errors, samples),
     )

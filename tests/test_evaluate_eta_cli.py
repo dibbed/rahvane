@@ -62,4 +62,6 @@ def test_cli_provider_comparison_remains_aggregate(tmp_path, monkeypatch, capsys
     result = json.loads(output)["provider_comparison"]
     assert result["matched_count"] == 1
     assert result["mae_gain_s"] == 15
+    assert result["average_eta_baseline"]["mae_s"] == 12.5
+    assert result["lowest_eta_baseline"]["mae_s"] == 20
     assert result["paired_gain"] is None

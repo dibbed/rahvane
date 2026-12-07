@@ -101,3 +101,11 @@ small matched sample nor a confidence interval proves route-choice quality.
 The comparison is offline, reports aggregates only and never changes live
 ranking. Obtain data-use clearance before supplying external-provider
 observations.
+
+The matched sample also reports `average_eta_baseline` and
+`lowest_eta_baseline`. For each matched trip, the first averages the two
+reported durations and the second uses the smaller duration. The same error
+metrics are calculated on these per-trip predictions, not by averaging
+aggregate errors. Both are null when no valid pairs exist. These baselines
+refer to predictions for the same driven route, not a choice between different
+routes. Neither is used in live ranking.
