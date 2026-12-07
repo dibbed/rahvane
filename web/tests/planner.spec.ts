@@ -172,3 +172,22 @@ test("distinguishes no route from an unavailable routing engine", async ({ page 
   await expect(page.getByRole("alert")).toHaveText("موتور مسیریابی در دسترس نیست. دوباره تلاش کنید.");
   await expect(page.locator(".route-card")).toHaveCount(0);
 });
+
+
+test("sends a reference point only when proximity search is selected", async ({ page }) => {
+  const submitted: unknown[] = [];
+  await page.route("**/v1/places/search", async (route) => {
+    submitted.push(route.request().postDataJSON().near);
+    await route.fulfill({ json: { source: "openstreetmap", places: [] } });
+  });
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByLabel("جستجوی مکان", { exact: true }).fill("پارک شهر");
+  const search = page.getByRole("button", { name: "جستجو", exact: true });
+  await search.click();
+  await expect(page.locator(".search-message")).toContainText("نتیجه‌ای پیدا نشد");
+  await page.getByRole("checkbox", { name: "مرتب‌سازی بر اساس نزدیکی به مبدا" }).check();
+  await search.click();
+  await expect(page.locator(".search-message")).toContainText("نتیجه‌ای پیدا نشد");
+  expect(submitted).toEqual([undefined, { lat: 36.84, lon: 54.43 }]);
+});

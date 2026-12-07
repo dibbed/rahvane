@@ -45,7 +45,7 @@ The test suite uses synthetic data. No real travel observations have been evalua
 ## Proposed pilot safeguards
 
 Keep collection disabled unless a separate pilot is approved. The current
-backend enables the local store only if `RAHVANE_TRIP_DB` is set. Explain
+backend enables the local store only if `RAHVANE_TRIPS_PATH` is set. Explain
 exactly which timing fields are kept and how participants can omit or delete
 a trip. No location trail, coordinates or user identity are stored in the
 trip table, but timing records are still sensitive.

@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-from rahvane.routing import Point
+from rahvane.routing import Point, distance_m
 
 MAX_PLACES = 50_000
 MAX_INDEX_BYTES = 16_000_000
@@ -52,6 +52,7 @@ class PlaceQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=2, max_length=120, strict=True)
     limit: int = Field(default=8, ge=1, le=20, strict=True)
+    near: Point | None = None
 
     @field_validator("query")
     @classmethod
@@ -87,8 +88,9 @@ class PlaceIndex:
             raise TypeError("Expected a place array")
         return cls(rows)
 
-    def search(self, query: str, limit: int = 8) -> list[Place]:
-        query = normalize_name(PlaceQuery(query=query, limit=limit).query)
+    def search(self, query: str, limit: int = 8, *, near: Point | dict | None = None) -> list[Place]:
+        request = PlaceQuery(query=query, limit=limit, near=near)
+        query = normalize_name(request.query)
         tokens = query.split()
         numbers = set(NUMBER_TOKEN.findall(query))
         candidates = []
@@ -107,6 +109,10 @@ class PlaceIndex:
                 elif all(token in name for token in tokens):
                     matches.append(2)
             if matches:
-                candidates.append((min(matches), len(names[0]), names[0], i, place))
-        candidates.sort(key=lambda row: row[:4])
+                distance = (
+                    distance_m((request.near.lon, request.near.lat), (place.point.lon, place.point.lat))
+                    if request.near is not None else 0.0
+                )
+                candidates.append((min(matches), distance, len(names[0]), names[0], i, place))
+        candidates.sort(key=lambda row: row[:-1])
         return [row[-1] for row in candidates[:limit]]
