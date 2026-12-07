@@ -86,11 +86,11 @@ export async function fetchRoutes(
 
 export type Place = { name: string; kind: "point" | "road"; point: Point };
 
-export async function fetchPlaces(query: string, token: string, signal: AbortSignal): Promise<Place[]> {
+export async function fetchPlaces(query: string, token: string, signal: AbortSignal, near: Point | null = null): Promise<Place[]> {
   const response = await fetch("/v1/places/search", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-    body: JSON.stringify({ query, limit: 8 }),
+    body: JSON.stringify({ query, limit: 8, ...(near ? { near } : {}) }),
     credentials: "omit", cache: "no-store", redirect: "error", signal,
   });
   if (!response.ok) throw new RouteError(response.status);
