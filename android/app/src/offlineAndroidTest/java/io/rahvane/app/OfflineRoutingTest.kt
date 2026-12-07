@@ -17,6 +17,7 @@ import com.valhalla.valhalla.ValhallaResponse
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,6 +91,13 @@ class OfflineRoutingTest {
                 }
             }
 
+            fun shapeAndLength(engine: Valhalla, request: RouteRequest): Pair<String, Double> {
+                val result = engine.route(request) as ValhallaResponse.Json
+                val trip = JSONObject(responseAdapter.toJson(result.jsonResponse)).getJSONObject("trip")
+                return trip.getJSONArray("legs").getJSONObject(0).getString("shape") to
+                    trip.getJSONObject("summary").getDouble("length")
+            }
+
             val outside = request(routes.getJSONArray("outside"))
             val inside = request(pairs.getJSONArray(0))
 
@@ -107,6 +115,15 @@ class OfflineRoutingTest {
                     assertTrue(trip.getJSONArray("legs").length() > 0)
                     assertTrue(trip.getJSONArray("legs").getJSONObject(0).getString("shape").isNotBlank())
                 }
+                val original = shapeAndLength(engine, inside)
+                val repeatTimesMs = List(8) {
+                    val started = SystemClock.elapsedRealtime()
+                    val repeated = shapeAndLength(engine, inside)
+                    val elapsed = SystemClock.elapsedRealtime() - started
+                    assertEquals("Same request on the same graph changed its route", original, repeated)
+                    elapsed
+                }
+                Log.i("RahvaneOfflineProbe", "sameRouteMs=$repeatTimesMs")
                 requireOffline()
                 requireNoRoute(engine, outside, "outside fixture")
                 Log.i("RahvaneOfflineProbe", "tileBytes=$tileBytes copyMs=$copyMs openMs=$openMs routeMs=$routeTimesMs")

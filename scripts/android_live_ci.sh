@@ -54,11 +54,26 @@ if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   cd android
   bash gradlew --no-daemon :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineRoutingTest
+  python3 - <<'PY' | tee "$work/offline-apk-sizes.log"
+from pathlib import Path
+from zipfile import ZipFile
+
+app = Path("app/build/outputs/apk/debug/app-debug.apk")
+test = Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
+with ZipFile(app) as apk:
+    if any(n.startswith("assets/tiles/") or "libvalhalla" in n for n in apk.namelist()):
+        raise SystemExit("Offline test files leaked into the normal app APK")
+with ZipFile(test) as apk:
+    if not any(n.startswith("assets/tiles/") for n in apk.namelist()):
+        raise SystemExit("Offline test APK missing tiles")
+print(f"normalDebugApkBytes={app.stat().st_size} testApkWithFixtureBytes={test.stat().st_size}")
+PY
   adb logcat -d -s RahvaneOfflineProbe:I "*:S" |
-    grep -E 'tileBytes=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
+    grep -E 'tileBytes=|sameRouteMs=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
   grep -q 'outside fixture:' "$work/offline-probe.log"
   grep -q 'missing tiles:' "$work/offline-probe.log"
   grep -q 'tileBytes=' "$work/offline-probe.log"
+  grep -q 'sameRouteMs=' "$work/offline-probe.log"
   exit
 fi
 
