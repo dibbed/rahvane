@@ -14,13 +14,14 @@ cat > "$tmp/roads.geojson" <<'JSON'
 JSON
 chmod 644 "$tmp/roads.geojson"
 
-docker build --tag rahvane-smoke .
+docker build --pull --tag rahvane-smoke .
 container=$(docker run --detach --publish 127.0.0.1::8000 \
   --env RAHVANE_ACCESS_TOKEN=smoke-fixture-token \
   --env RAHVANE_ROADS_PATH=/maps/roads.geojson \
   --mount "type=bind,source=$tmp/roads.geojson,target=/maps/roads.geojson,readonly" \
   rahvane-smoke)
 test "$(docker exec "$container" id -u)" = 10001
+docker exec "$container" sh -c '! command -v uv >/dev/null 2>&1'
 test "$(docker inspect --format '{{(index .Mounts 0).RW}}' "$container")" = false
 
 url="http://$(docker port "$container" 8000/tcp)"
