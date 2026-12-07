@@ -1,7 +1,5 @@
-FROM python:3.12-slim AS base
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+FROM python:3.12-alpine AS base
+RUN apk upgrade --no-cache
 
 FROM base AS build
 WORKDIR /app
@@ -12,6 +10,6 @@ FROM base
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY rahvane ./rahvane
-RUN useradd --system --uid 10001 appuser
+RUN adduser -D -H -u 10001 appuser
 USER appuser
 CMD ["/app/.venv/bin/uvicorn", "rahvane.api:app", "--host", "0.0.0.0", "--no-access-log"]
