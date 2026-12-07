@@ -17,17 +17,55 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     companion object {
         // The native wrapper uses one private config filename per application.
         private val nativeLock = Any()
-        fun regions(context: Context): List<OfflineRegion> =
+        private fun bundled(context: Context): List<OfflineRegion> =
             parseRegions(boundedRead(context.assets.open("regions.json"), 32_000))
+
+        private fun catalog(context: Context): MapCatalogStore =
+            MapCatalogStore(context.filesDir, catalogKey(
+                context.assets.open("map-catalog-public.der").use { it.readBytes() }))
+
+        fun regions(context: Context): List<OfflineRegion> = bundled(context) +
+            (runCatching { catalog(context).read()?.maps.orEmpty().map { it.region } }.getOrDefault(emptyList()))
+
+        fun available(context: Context, region: OfflineRegion): Boolean =
+            bundled(context).contains(region) || OfflinePackStore(context.filesDir).installed(region)
+
+        fun importCatalog(context: Context, envelope: String): List<OfflineRegion> {
+            val builtins = bundled(context)
+            val store = OfflinePackStore(context.filesDir)
+            val next = catalog(context).install(envelope, builtins, store::installed)
+            return builtins + next.maps.map { it.region }
+        }
+
+        fun fetchCatalog(context: Context, url: String): List<OfflineRegion> {
+            require(java.net.URI(validatePackUrl(url)).let { it.host == "github.com" &&
+                Regex("/dibbed/rahvane/releases/download/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+").matches(it.path) })
+            val envelope = openPackResponse(url, 0, null).use {
+                require(it.status == 200 && it.length in 1..MAX_CATALOG_BYTES.toLong())
+                val data = boundedRead(it.body, MAX_CATALOG_BYTES)
+                require(data.toByteArray(Charsets.UTF_8).size.toLong() == it.length)
+                data
+            }
+            return importCatalog(context, envelope)
+        }
     }
     private val activeRegion get() = requireNotNull(region)
     private val context = context.applicationContext
     private val assets = this.context.assets
     private val store = OfflinePackStore(this.context.filesDir)
-    private val trust by lazy {
-        TrustedPack.parse(activeRegion,
-            boundedRead(assets.open("${activeRegion.directory}/manifest.json"), 256_000))
+    private val builtin by lazy { bundled(this.context).contains(activeRegion) }
+    private val remote by lazy {
+        if (builtin) null else catalog(this.context).read()?.maps?.singleOrNull { it.region == activeRegion }
     }
+    private val trust by lazy {
+        if (builtin) TrustedPack.parse(activeRegion,
+            boundedRead(assets.open("${activeRegion.directory}/manifest.json"), 256_000))
+        else requireNotNull(remote).trust
+    }
+
+    fun available(): Boolean = region?.let { available(context, it) } == true
+
+    fun downloadUrl(): String? = region?.let { remote?.url }
 
     fun installed(): Boolean = region?.let(store::installed) == true
 
@@ -38,6 +76,7 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     private fun transfer() = PackDownload(context.cacheDir.resolve("map-download-" + activeRegion.id))
 
     fun download(url: String, paused: () -> Boolean, progress: (Long) -> Unit): DownloadResult {
+        require(remote == null || url == remote?.url) { "Use the signed catalog download URL" }
         require(context.cacheDir.usableSpace >= 128_000_000L + activeRegion.assetBytes + 4_000_000L)
         return transfer().fetch(url, paused, progress) { file -> install(file.inputStream()) }
     }
@@ -48,8 +87,10 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     private fun checkedBytes(relative: String, limit: Int): ByteArray {
         val expected = trust.files.getValue(relative)
         require(expected.bytes <= limit)
-        return store.read(trust, relative)
-            ?: readExact(assets.open("${activeRegion.directory}/$relative"), expected)
+        return store.read(trust, relative) ?: run {
+            require(builtin) { "Map version must be installed first" }
+            readExact(assets.open("${activeRegion.directory}/$relative"), expected)
+        }
     }
     private val roadData by lazy { parseRoadMap(checkedBytes("roads.geojson", 8_000_000).toString(Charsets.UTF_8)) }
     private val placeIndex by lazy { parsePlaceIndex(checkedBytes("places.json", MAX_PLACE_BYTES).toString(Charsets.UTF_8)) }

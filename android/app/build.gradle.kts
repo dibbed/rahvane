@@ -5,6 +5,7 @@ plugins {
 }
 val offlineFixture = providers.environmentVariable("RAHVANE_OFFLINE_FIXTURE").orNull
 val offlinePack = providers.environmentVariable("RAHVANE_OFFLINE_APP_PACK").orNull
+val catalogFixture = providers.environmentVariable("RAHVANE_CATALOG_TEST_ASSETS").orNull
 
 android {
     listOf("test", "androidTest").forEach { testSourceSet ->
@@ -22,6 +23,7 @@ android {
     }
     if (offlinePack != null) sourceSets.named("androidTest") {
         java.srcDir("src/offlineAppTest/java")
+        if (catalogFixture != null) assets.srcDir(catalogFixture)
     }
     namespace = "io.rahvane.app"
     compileSdk = 36

@@ -343,9 +343,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Planner() {
         var useOffline by remember { mutableStateOf(BuildConfig.OFFLINE_ROUTING) }
-        val regions = remember {
-            runCatching { OfflinePlanner.regions(this) }.getOrDefault(emptyList())
+        var regions by remember {
+            mutableStateOf(runCatching { OfflinePlanner.regions(this) }.getOrDefault(emptyList()))
         }
+        var catalogUrl by remember { mutableStateOf("https://github.com/dibbed/rahvane/releases/download/maps-catalog-v1/catalog.json") }
         var activeRegion by remember { mutableStateOf(regions.firstOrNull()) }
         var packRevision by remember { mutableIntStateOf(0) }
         var packUrl by remember { mutableStateOf("") }
@@ -530,6 +531,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        fun applyCatalog(value: Any?) {
+            @Suppress("UNCHECKED_CAST")
+            val updated = value as List<OfflineRegion>
+            regions = updated
+            if (updated.none { it == activeRegion }) {
+                activeRegion = updated.firstOrNull()
+                plan = null
+                roadData = null
+            }
+            packRevision++
+            message = "کاتالوگ امضاشده تأیید شد."
+        }
+        val importCatalog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null && !busy && BuildConfig.OFFLINE_ROUTING) launchRequest({
+                val input = requireNotNull(contentResolver.openInputStream(uri))
+                OfflinePlanner.importCatalog(this@MainActivity, boundedRead(input, MAX_CATALOG_BYTES))
+            }, local = true, onSuccess = ::applyCatalog)
+        }
         val importPack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null && !busy && activeRegion != null && BuildConfig.OFFLINE_ROUTING) {
                 val planner = offlinePlanner
@@ -570,8 +589,14 @@ class MainActivity : ComponentActivity() {
             if (useOffline) {
                 busy = true
                 try {
-                    roadData = withContext(Dispatchers.IO) { offlinePlanner.roads() }
-                    showingOfflineMap = true
+                    val (url, roads) = withContext(Dispatchers.IO) {
+                        offlinePlanner.downloadUrl() to
+                            if (offlinePlanner.available()) offlinePlanner.roads() else null
+                    }
+                    packUrl = url.orEmpty()
+                    roadData = roads
+                    showingOfflineMap = roads != null
+                    if (roads == null) message = "بسته انتخاب‌شده هنوز نصب نشده است."
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -594,7 +619,7 @@ class MainActivity : ComponentActivity() {
                 messageIsError = true
                 message = "مبدا و مقصد معتبر و متفاوت انتخاب کنید."
             } else if (useOffline) {
-                val region = coveringRegion(regions, activeRegion, a, b)
+                val region = coveringRegion(regions.filter { OfflinePlanner.available(this, it) }, activeRegion, a, b)
                 if (region == null) {
                     messageIsError = true
                     message = "نقطه خارج از محدوده آزمایشی ${activeRegion?.name ?: "نقشه"} است."
@@ -730,11 +755,27 @@ class MainActivity : ComponentActivity() {
                                             Spacer(Modifier.width(8.dp))
                                             Text("مسیریابی روی گوشی")
                                         }
-                                        SectionHeading("بسته‌های نصب‌شده", "بسته‌های داخل APK از همین صفحه انتخاب می‌شوند؛ دانلود شهر جدید فعال نیست.")
+                                        SectionHeading("کاتالوگ نقشه", "فقط کاتالوگ امضاشده با کلید مورد اعتماد برنامه پذیرفته می‌شود.")
+                                        OutlinedTextField(catalogUrl, { catalogUrl = it.take(2048) },
+                                            enabled = !busy, singleLine = true, textStyle = coordinateStyle,
+                                            label = { Text("لینک کاتالوگ") }, modifier = Modifier.fillMaxWidth().testTag("catalog-url"))
+                                        OutlinedButton(enabled = !busy && runCatching { validatePackUrl(catalogUrl) }.isSuccess,
+                                            onClick = {
+                                                val url = catalogUrl
+                                                launchRequest({ OfflinePlanner.fetchCatalog(this@MainActivity, url) }, local = true,
+                                                    onSuccess = ::applyCatalog)
+                                            }, modifier = Modifier.fillMaxWidth().testTag("catalog-refresh")) {
+                                            Text("بررسی نسخه‌های جدید نقشه")
+                                        }
+                                        OutlinedButton(enabled = !busy, onClick = {
+                                            importCatalog.launch(arrayOf("application/json", "application/octet-stream"))
+                                        }, modifier = Modifier.fillMaxWidth().testTag("catalog-import")) { Text("وارد کردن کاتالوگ امضاشده") }
+                                        SectionHeading("بسته‌های نقشه", "بسته داخلی یا نسخه امضاشده قابل دانلود را انتخاب کنید.")
                                         for (region in regions) {
                                             FilterChip(selected = region == activeRegion, enabled = !busy, onClick = {
                                                 if (region != activeRegion || !useOffline) {
                                                     activeRegion = region
+                                                    packUrl = ""
                                                     plan = null
                                                     places = emptyList()
                                                     roadData = null
@@ -748,7 +789,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                         activeRegion?.let {
                                             val installed = offlinePlanner.installed()
-                                            Text(if (installed) "نسخه محلی نصب شده است." else "نسخه داخلی APK آماده است.",
+                                            Text(if (installed) "نسخه محلی نصب شده است." else if (offlinePlanner.available())
+                                                "نسخه داخلی APK آماده است." else "بسته هنوز نصب نشده است.",
                                                 modifier = Modifier.testTag("pack-status"), style = MaterialTheme.typography.bodyMedium)
                                             Text("فقط ZIP مطابق نسخه مورد اعتماد برنامه قابل نصب است. برای نصب، فضای موقت نیز لازم است.",
                                                 style = MaterialTheme.typography.bodySmall)
@@ -760,7 +802,7 @@ class MainActivity : ComponentActivity() {
                                                 label = { Text("لینک مستقیم HTTPS بسته") }, singleLine = true,
                                                 enabled = !busy, textStyle = coordinateStyle,
                                                 modifier = Modifier.fillMaxWidth().testTag("pack-url"))
-                                            Text("لینک باید مستقیم، بدون توکن و مطابق نسخه همین APK باشد؛ تغییر مسیر وب پذیرفته نمی‌شود.",
+                                            Text("لینک باید HTTPS و بدون توکن باشد؛ فقط تغییر مسیر فایل انتشار همین مخزن پذیرفته می‌شود.",
                                                 style = MaterialTheme.typography.bodySmall)
                                             if (downloadingPack) {
                                                 Text("دریافت شده: " + localDigits(String.format(Locale.US, "%.2f", downloadBytes / 1e6)) + " MB",
@@ -807,7 +849,7 @@ class MainActivity : ComponentActivity() {
                                                         plan = null
                                                         places = emptyList()
                                                         packRevision++
-                                                        message = "نسخه محلی حذف شد؛ بسته داخلی APK باقی است."
+                                                        message = "نسخه محلی حذف شد. بسته‌های داخلی APK بدون تغییر باقی می‌مانند."
                                                     }
                                                 }) { Text("حذف نسخه محلی") }
                                         }

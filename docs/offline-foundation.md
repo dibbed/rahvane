@@ -35,10 +35,13 @@
 ## Release gates
 
 The Android build and both offline application tests must pass before this
-milestone is marked complete. The current catalog has only a pinned Gorgan
-pack. The direct transfer path has unit and loopback TLS integration tests;
+milestone is marked complete. The previously verified package is Gorgan; the build now also qualifies the pinned Aliabad Katul snapshot. The direct transfer path has unit and loopback TLS integration tests;
 Android CI and a real distribution endpoint must still be verified.
-A public distribution endpoint, independent catalog signing, city upgrades
-and physical device checks remain separate acceptance gates.
+Public map distribution uses the tested GitHub release archive, and a
+signed development catalog authorizes separately versioned archives.
+Android verification of the signed external version, the additional
+region, and transfer behavior is required. Production key custody,
+physical-device checks, larger regional coverage and automatic discovery
+of new release tags remain separate acceptance gates.
 The Docker image audit remains a deployment blocker; local map installation
 does not mitigate package CVEs. No public backend deployment is included.

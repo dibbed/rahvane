@@ -102,8 +102,7 @@ ODbL 1.0; the reproducible source snapshots and provenance are under
 
 The embedded region catalog supports up to 16 distinct package identifiers
 and directories. Each entry declares date, bounding box, interior buffer
-and asset bytes. The current build packages only Gorgan; there is no remote
-region download or remote catalog update protocol. The local-copy manager
+and asset bytes. The original catalog packaged only Gorgan. The current development build adds Aliabad Katul and a signed remote catalog. The local-copy manager
 is described below. The packer and UI agree on
 the catalog and each selected region must match its asset manifest.
 
@@ -162,16 +161,54 @@ The pack builder exports a matching ZIP alongside the tested APK with
 `--archive PATH`. Use the archive and APK from the same CI run. A different
 build may have different graph bytes. The offline engine selects the
 preferred installed region if both endpoints are covered, otherwise the
-newest known covering region. The current catalog contains only Gorgan.
+newest known covering region. The bundled build now also prepares the separately bounded Aliabad Katul snapshot. Its native Android qualification is required before publication.
 The settings panel also accepts an explicit direct HTTPS link for the
 same authorized archive. Transfers are bounded to 64 MB and five minutes
 (with ten-second connect/read timeouts), accept no credentials, query
-tokens, redirects or compression, and pause on request or activity pause.
+tokens or compression, and follow at most one redirect from a Rahvane GitHub release URL to its HTTPS release asset host, and pause on request or activity pause.
 A partial file resumes only with the same URL, a strong ETag and exact
 206 Content-Range; a full 200 response restarts from zero. The partial
 file is private cache data and can be cleared; the user must enter the
 same link again after restart. Installation still requires every trusted
-manifest digest. No public download endpoint is configured. Remote
-updates require a reviewed distribution source, signed/versioned catalog,
-and qualified additional graphs. No remote pack is accepted merely
-because its own manifest hashes match.
+manifest digest. The initial public map archive is available at
+https://github.com/dibbed/rahvane/releases/tag/maps-gorgan-261205-acc669e.
+The direct archive is matched to the specific APK manifest; a build with
+different tile bytes may not accept it under the bundled version ID.
+
+### Signed catalog updates
+
+The development app trusts the embedded ECDSA P-256 public key. An
+operator-signed catalog can authorize additional map version identifiers
+and file manifests without an APK rebuild. The signed payload is verified
+before parsing its map entries. Only this project's GitHub release URLs
+are accepted for signed catalog entries. Sequence numbers cannot decrease;
+equal sequences must contain identical payload bytes. Existing version
+identities and file hashes cannot change, and an installed map cannot
+disappear from the new catalog until its local copy is removed. New map
+versions use distinct archive-derived IDs. Uninstalled versions are listed
+but excluded from automatic routing. The bundled maps remain usable if
+catalog validation fails.
+
+The first development catalog:
+https://github.com/dibbed/rahvane/releases/tag/maps-catalog-v1.
+In settings, refresh the provided release URL or import a signed catalog
+JSON, then select and download the desired map. Use the same signed URL
+for a partial transfer. An installed remote map is read only after checking
+each file against its signed manifest; deletion does not change built-in
+maps. A newly signed release uses a new catalog sequence and release tag;
+paste the new catalog URL to refresh. There is no unattended update
+polling, automatic migration or production key rotation yet.
+
+`scripts/sign_map_catalog.py` verifies every archive file against the
+qualified APK before constructing a new version and signing the catalog.
+Run from the repository root with an operator-controlled P-256 private key
+outside the checkout and OpenSSL. The public development key is in
+`android/app/src/main/assets/map-catalog-public.der`. The current private
+development key was generated locally and is not distributed or used by CI.
+Production requires separate key custody, recovery and release review.
+
+The offline app CI downloads the exact pinned public catalog and map bytes
+into the test APK only, disables network, verifies the real signature,
+installs the external version, computes a route and removes the version.
+The transport's TLS and range behavior is covered separately by JVM tests.
+ No remote pack is accepted merely because its own manifest hashes match.

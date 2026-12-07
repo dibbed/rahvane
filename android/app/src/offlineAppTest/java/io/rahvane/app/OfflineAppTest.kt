@@ -69,6 +69,35 @@ class OfflineAppTest {
         }
     }
 
+    @Test fun signedPublicCatalogInstallsAnExternalVersionWithoutNetwork() {
+        assertDisconnected()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val assets = instrumentation.context.assets
+        val envelope = boundedRead(assets.open("catalog.json"), MAX_CATALOG_BYTES)
+        val key = catalogKey(context.assets.open("map-catalog-public.der").use { it.readBytes() })
+        val catalog = verifyMapCatalog(envelope, key)
+        assertEquals(1L, catalog.sequence)
+        val region = catalog.maps.single().region
+        assertTrue(region.id.startsWith("gorgan-261205-"))
+        val regions = OfflinePlanner.importCatalog(context, envelope)
+        assertTrue(region in regions)
+        assertTrue(region in OfflinePlanner.regions(context))
+        val planner = OfflinePlanner(context, region)
+        try {
+            planner.remove()
+            assertFalse(planner.available())
+            planner.install(assets.open("signed-gorgan.zip"))
+            assertTrue(planner.available())
+            assertEquals(1, planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44)).routes.size)
+            assertTrue(planner.search("گرگان", null).isNotEmpty())
+            assertDisconnected()
+        } finally {
+            planner.remove()
+        }
+        assertFalse(planner.available())
+    }
+
     @Test fun secondRegionRoutesWithoutNetwork() {
         assertDisconnected()
         val context = InstrumentationRegistry.getInstrumentation().targetContext

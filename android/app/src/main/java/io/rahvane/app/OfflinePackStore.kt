@@ -30,7 +30,7 @@ internal fun readExact(input: InputStream, expected: PackFile): ByteArray = inpu
     bytes
 }
 
-/** Trust comes from the manifest embedded in the installed APK, never from an imported ZIP. */
+/** Trust comes from the APK manifest or a catalog verified with its embedded public key. */
 internal class TrustedPack private constructor(val region: OfflineRegion, val files: Map<String, PackFile>) {
     companion object {
         fun parse(region: OfflineRegion, text: String): TrustedPack {
