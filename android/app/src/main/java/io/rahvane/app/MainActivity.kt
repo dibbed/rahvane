@@ -478,6 +478,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun launchRequest(action: () -> Any?, local: Boolean = false, onSuccess: (Any?) -> Unit) {
+            if (busy) return
             stopGpsPreview()
             locationRequest?.cancel()
             locationRequest = null
@@ -578,7 +579,8 @@ class MainActivity : ComponentActivity() {
                     result to if (result.usedFallback) offlinePlanner.roads() else null
                 }) {
                     @Suppress("UNCHECKED_CAST")
-                    val (result, offlineRoads) = it as Pair<HybridResult, RoadMap?>
+                    val resolved = it as Pair<HybridResult, RoadMap?>
+                    val (result, offlineRoads) = resolved
                     if (result.usedFallback) {
                         useOffline = true
                         roadData = offlineRoads
