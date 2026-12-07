@@ -77,6 +77,9 @@ class PlaceIndex:
             for place in places
         )
 
+        snapshot = PlaceResult(places=places).model_dump_json().encode("utf-8")
+        self.snapshot = snapshot if len(snapshot) <= MAX_INDEX_BYTES else None
+
     @classmethod
     def load(cls, path: str) -> "PlaceIndex":
         with Path(path).open("rb") as file:

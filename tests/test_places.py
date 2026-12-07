@@ -149,3 +149,31 @@ def test_search_location_is_optional_and_validated(tmp_path):
             assert (await client.post(endpoint, json=body, headers=headers)).status_code == 422
 
     asyncio.run(run())
+
+def test_authenticated_place_snapshot(tmp_path):
+    path = tmp_path / "places.json"
+    path.write_text(json.dumps(PLACES), encoding="utf-8")
+
+    async def run():
+        for configured in (False, True):
+            app = create_app(token="test", places_path=str(path) if configured else None)
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as client,
+            ):
+                endpoint = "/v1/places/index"
+                assert (await client.get(endpoint)).status_code == 401
+                response = await client.get(endpoint, headers={"Authorization": "Bearer test"})
+                assert response.status_code == (200 if configured else 503)
+                if configured:
+                    assert response.headers["cache-control"] == "no-store"
+                    snapshot = response.json()
+                    assert snapshot["source"] == "openstreetmap"
+                    assert [row["name"] for row in snapshot["places"]] == [
+                        row["name"] for row in PLACES
+                    ]
+                    assert snapshot["places"][0]["aliases"] == PLACES[0]["aliases"]
+
+    asyncio.run(run())

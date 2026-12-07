@@ -26,3 +26,7 @@ A phone-sized Edge browser test searched for the Arabic-character spelling of خ
 ## Android
 
 The native Android planner uses this endpoint. See [Android setup](android.md) for the current APK and emulator checks. The index is not full address or house-number geocoding. The backend remains necessary for online search. Do not expose the loopback development API on a public network or embed provider secrets in an app.
+
+## Offline search on Android
+
+The authenticated GET /v1/places/index exports a validated, bounded snapshot of the configured local OSM name index, including aliases. The endpoint returns 503 when no downloadable index is available. The Android planner can explicitly download, replace or delete this snapshot in its private directory. Offline search uses the saved file even when the server address is unreachable and the token field is empty; it never falls back to a network request. Queries and reference points are not stored. The client preserves Persian digit and compound-number normalization and exact-name priority; Unicode casing outside Persian and ordinary English may differ from the server. The snapshot can be stale, holds at most 50,000 places and 16 MB of JSON, and does not provide complete address geocoding or offline route calculation. Retain OSM attribution and comply with data licensing when distributing extracts.
