@@ -9,6 +9,7 @@ on:
       - 'scripts/build_places.py'
       - 'scripts/prepare_web_map.sh'
       - 'uv.lock'
+      - 'tests/fixtures/osm/**'
       - '.github/workflows/android-live.yml'
   pull_request:
     branches: [main, development]
@@ -19,6 +20,7 @@ on:
       - 'scripts/build_places.py'
       - 'scripts/prepare_web_map.sh'
       - 'uv.lock'
+      - 'tests/fixtures/osm/**'
       - '.github/workflows/android-live.yml'
   workflow_call:
     inputs:
@@ -88,7 +90,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: android-${{ inputs.offline_probe && 'offline' || 'live' }}-test-reports
+          name: android-${{ inputs.offline_probe && inputs.offline_region || 'live' }}-test-reports
           path: |
             android/app/build/reports/androidTests/connected/
             android/app/build/outputs/androidTest-results/connected/

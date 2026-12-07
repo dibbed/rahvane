@@ -12,8 +12,8 @@ The Cloud integration workflow runs on the initial feature branch push,
 relevant PRs targeting main/development, or manual dispatch once it is on
 the default branch. The gorgan job performs:
 
-1. Verify the SHA-256 of the dated Geofabrik Iran extract and national OSM
-   boundary input. Build a fresh Gorgan graph using the pinned pyvalhalla
+1. Verify the SHA-256 of the small, attributed and versioned Gorgan and
+   national-boundary fixtures. Build a fresh Gorgan graph using the pinned pyvalhalla
    wheel. Verify country IR and right-hand driving before further checks.
 2. Build the public road linework, named place index and recorded-address
    index from the same extract. Run the entire Python suite with the
@@ -32,23 +32,23 @@ the default branch. The gorgan job performs:
    raw GPS observations, SQLite files, OSM inputs or derived tiles are
    uploaded as reports.
 
-Two reusable jobs execute the existing Monaco emulator live integration
-(with synthetic GPS foreground checks), and its separate network-disabled
-native routing test. They exercise the test-only offline engine, not a
+Reusable jobs execute the existing Monaco emulator live integration
+(with synthetic GPS foreground checks), and separate network-disabled
+native routing tests for Monaco and Gorgan. They exercise the test-only offline engine, not a
 released offline navigation feature. Android is not field-validated.
 The regular unit/build and image security workflows remain independent
 deployment gates; cloud integration does not waive them.
 
-The date-pinned Iran extract is cached separately to reduce repeat
-downloads. Source hashes are checked even on a cache hit. The country
-boundary is retrieved from the OSM API and discarded after metadata is
-stripped; its exact snapshot is required. The dated upstream extract may
-expire or the live boundary may change, and the cache can be evicted. In
-that case stop and deliberately qualify a new data snapshot with updated
-hashes and expected place/route fixtures. Never silently switch to a
-different graph. Avoid repeated automated downloads from the OSM API.
-OSM attribution: © OpenStreetMap contributors, ODbL.
-https://www.openstreetmap.org/copyright
+The first hosted run rejected a changed live national-boundary response.
+To make test runs independent of daily archive expiry and avoid repeated
+bulk downloads, the repository contains only three small, metadata-stripped
+public OSM fixture files (about 1.7 MB total), in a separately attributed
+[fixture directory](../tests/fixtures/osm/README.md). The full Iran extract,
+raw country XML, generated graph, place index, road linework and any timing
+database remain outside Git. Every run verifies the exact fixture hashes.
+A changed fixture must be reviewed and qualified; never silently use
+latest map data. The date is a pinned engineering input, not a claim about
+current road or traffic conditions.
 
 The reports contain fixed synthetic public origin/destination scenarios;
 the ETA unit tests use synthetic observations, not real travel. No
@@ -62,6 +62,6 @@ The initial workflow is triggered by its feature branch push. In GitHub
 Actions, open Cloud integration and inspect the Gorgan job summary,
 gorgan-cloud-report artifact and Android reports. Once the workflow is
 merged into the default branch, Run workflow is available in Actions.
-Artifacts expire after seven days. A failed stage is a failed check,
+Artifacts expire after seven days. The source fixtures remain versioned in Git. A failed stage is a failed check,
 not evidence of later stages passing. Missing reports mean those stages
 did not complete.

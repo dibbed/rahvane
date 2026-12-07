@@ -17,16 +17,16 @@ def summary(root: Path) -> str:
               "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for workers in (1, 4, 8):
         path = root / f"asgi-load-{workers}.json"
-        if path.is_file():
+        if path.is_file() and path.stat().st_size:
             append_batch(lines, f"ASGI x{workers}", json.loads(path.read_text(encoding="utf-8")))
     path = root / "http-load.json"
-    if path.is_file():
+    if path.is_file() and path.stat().st_size:
         for batch in json.loads(path.read_text(encoding="utf-8"))["batches"]:
             append_batch(lines, f"HTTP x{batch['concurrency']}", batch)
     lines.append("")
     for name in ("python", "web"):
         path = root / f"{name}.xml"
-        if path.is_file():
+        if path.is_file() and path.stat().st_size:
             doc = ElementTree.parse(path).getroot()
             cases = list(doc.iter("testcase"))
             failed = sum(case.find("failure") is not None or case.find("error") is not None for case in cases)

@@ -3,32 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$PWD/data/cloud-ci"
-fixture="$PWD/data/cloud-fixture"
-mkdir -p "$work/reports" "$fixture"
-download() {
-  local url="$1" path="$2" sha="$3" timeout="$4"
-  if [[ ! -f "$path" ]]; then
-    curl --fail --location --connect-timeout 10 --max-time "$timeout" \
-      --retry 2 --retry-max-time "$timeout" --output "$path.tmp" "$url"
-    echo "$sha  $path.tmp" | sha256sum -c -
-    mv "$path.tmp" "$path"
-  fi
-  echo "$sha  $path" | sha256sum -c -
-}
-download https://download.geofabrik.de/asia/iran/iran-261205.osm.pbf \
-  "$fixture/iran.osm.pbf" 958470185c3a806b63000dd82e516f6fc961ac9ee1f2c37e2211a803a2d918c3 420
-osmium extract --bbox 54.32,36.75,54.55,36.93 --strategy smart \
-  -S types=restriction,multipolygon -o "$work/gorgan.osm.pbf" "$fixture/iran.osm.pbf" --overwrite
-
-# National boundary is deliberately separate from the clipped regional graph.
-# Do not cache or publish the raw API XML, which may contain contributor metadata.
-country="$work/iran-country.osm"
-trap 'rm -f "$country" "$country.tmp"' EXIT
-download https://api.openstreetmap.org/api/0.6/relation/304938/full \
-  "$country" 06eceb3c1c59c691bb07ef59d20f7854669c9e86f5b483621ff57b95df810217 120
-osmium sort "$country" -o "$work/country-sorted.osm.pbf" --overwrite
-osmium cat -c user -c uid -c changeset "$work/country-sorted.osm.pbf" -o "$work/country.osm.pbf" --overwrite
-rm -f "$country" "$work/country-sorted.osm.pbf"
+fixture="$PWD/tests/fixtures/osm"
+mkdir -p "$work/reports"
+(cd "$fixture" && sha256sum -c SHA256SUMS)
+cp "$fixture/gorgan-261205.osm.pbf" "$work/gorgan.osm.pbf"
+cp "$fixture/iran-country-v426.osm.pbf" "$work/country.osm.pbf"
 
 printf '%s\n' 'pyvalhalla==3.8.3 --hash=sha256:7dd3277502451df842f7e13f123b607e9a8380352e80c0cdff2bc4411b5c9fea' > "$work/engine-requirements.txt"
 uv venv --python 3.12 "$work/engine"

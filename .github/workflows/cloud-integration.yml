@@ -11,6 +11,7 @@ on:
       - 'web/**'
       - 'android/**'
       - 'uv.lock'
+      - '.github/workflows/android-live.yml'
       - '.github/workflows/cloud-integration.yml'
   workflow_dispatch:
 
@@ -40,10 +41,6 @@ jobs:
       - run: pip install uv==0.13.4
       - run: uv sync --locked
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends osmium-tool
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: data/cloud-fixture/iran.osm.pbf
-          key: iran-261205-958470185c3a806b
       - run: bash scripts/cloud_prepare.sh
       - run: npm ci
         working-directory: web
@@ -67,7 +64,11 @@ jobs:
       gps_preview: true
       offline_probe: false
   offline-engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [monaco, gorgan]
     uses: ./.github/workflows/android-live.yml
     with:
       offline_probe: true
-      offline_region: monaco
+      offline_region: ${{ matrix.region }}

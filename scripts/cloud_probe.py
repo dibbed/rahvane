@@ -12,6 +12,7 @@ from rahvane.routing import RouteRequest
 from scripts.benchmark import percentiles
 
 LOOPBACK = "http://127.0.0.1:8000"
+LOCAL_ENDPOINTS = {LOOPBACK, "http://127.0.0.1:18081"}
 
 
 def check_routes(body: dict, *, receipts: bool = False) -> int:
@@ -49,7 +50,7 @@ def check_routes(body: dict, *, receipts: bool = False) -> int:
 async def measure_batch(
     client: httpx.AsyncClient, cases: list[dict], repeat: int, concurrency: int,
 ) -> dict:
-    if str(client.base_url).rstrip("/") != LOOPBACK:
+    if str(client.base_url).rstrip("/") not in LOCAL_ENDPOINTS:
         raise ValueError("Only the disposable loopback API may be load tested")
     if not 1 <= concurrency <= 8 or not 1 <= len(cases) * repeat <= 90:
         raise ValueError("Unsupported test size")
@@ -79,9 +80,11 @@ async def measure_batch(
     }
 
 
-async def probe(cases: list[dict], token: str) -> dict:
+async def probe(cases: list[dict], token: str, *, url: str = LOOPBACK) -> dict:
+    if url not in LOCAL_ENDPOINTS:
+        raise ValueError("Only a local test endpoint may be used")
     async with httpx.AsyncClient(
-        base_url=LOOPBACK, timeout=15, trust_env=False, follow_redirects=False,
+        base_url=url, timeout=15, trust_env=False, follow_redirects=False,
         headers={"Authorization": f"Bearer {token}"},
     ) as client:
         for path in ("/health", "/ready"):
@@ -129,6 +132,7 @@ async def probe(cases: list[dict], token: str) -> dict:
 def main():
     parser = argparse.ArgumentParser(description="Cloud-runner loopback HTTP protocol and load checks")
     parser.add_argument("--cases", required=True, type=Path)
+    parser.add_argument("--url", choices=sorted(LOCAL_ENDPOINTS), default=LOOPBACK)
     args = parser.parse_args()
     token = os.environ.get("RAHVANE_ACCESS_TOKEN")
     if not token:
@@ -138,7 +142,7 @@ def main():
         if not isinstance(cases, list) or len(cases) != 3:
             raise ValueError("Use the three pinned public scenarios")
         bodies = [RouteRequest.model_validate(case["request"]).model_dump(mode="json") for case in cases]
-        report = asyncio.run(probe(bodies, token))
+        report = asyncio.run(probe(bodies, token, url=args.url))
     except (OSError, ValueError, httpx.HTTPError, KeyError, TypeError, IndexError):
         parser.error("Cloud protocol or HTTP load check failed")
     print(json.dumps(report, indent=2, allow_nan=False))
