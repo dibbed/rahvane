@@ -43,7 +43,7 @@ export RAHVANE_TRIPS_PATH="$work/synthetic-trips.sqlite"
 .venv/bin/python -m uvicorn rahvane.api:app --host 127.0.0.1 --port 8000 --no-access-log > "$work/api.log" 2>&1 &
 api=$!
 wait_ready http://127.0.0.1:8000/ready "$api" "$work/api.log"
-uv run python -m scripts.check_map_matching --url http://127.0.0.1:8000 --origin 36.84 54.43 --destination 36.85 54.44 --expected candidate > "$report/map-matching.txt"
+uv run python -m scripts.check_map_matching --url http://127.0.0.1:8000 --origin 36.84 54.43 --destination 36.85 54.44 --target-samples 20 --expected candidate > "$report/map-matching.txt"
 uv run python -m scripts.cloud_probe --cases tests/scenarios/gorgan.json > "$report/http-load.json"
 cp "$work/roads.geojson" web/public/local-roads.geojson
 (

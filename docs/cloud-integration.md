@@ -65,3 +65,8 @@ merged into the default branch, Run workflow is available in Actions.
 Artifacts expire after seven days. The source fixtures remain versioned in Git. A failed stage is a failed check,
 not evidence of later stages passing. Missing reports mean those stages
 did not complete.
+
+The pinned Gorgan synthetic replay uses target-samples 20; Monaco uses 24.
+These are fixed fixture-specific strides, not adaptive map matching parameters.
+A Gorgan stride of 24 exceeded the 15-second allowed sample interval on the
+qualified route. The API validation rules remain unchanged.
