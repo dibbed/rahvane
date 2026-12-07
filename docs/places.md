@@ -1,6 +1,6 @@
 # Local place search
 
-The authenticated POST `/v1/places/search` accepts a JSON query (2–120 characters) and a limit (1–20). It returns named OSM features and representative coordinates, not complete street addresses or verified entrances. Both the web planner and a future Android client can use the same endpoint.
+The authenticated POST `/v1/places/search` accepts a JSON query (2–120 characters) and a limit (1–20). It returns named OSM features and representative coordinates, not complete street addresses or verified entrances. The web and Android planners use the same endpoint. An optional `near` object (latitude and longitude) ranks equally matching names by great-circle distance. It never replaces exact-name and numbered-street matching. The reference point is sent only when the user explicitly selects proximity ranking; it is not retained by the application.
 
 ## Prepare a local index
 
@@ -23,6 +23,6 @@ The Gorgan extract produced 5,847 distinct named entries (932 point features and
 
 A phone-sized Edge browser test searched for the Arabic-character spelling of خیابان جامی, selected the matching Persian road, and requested a real route through the local FastAPI and Valhalla services. All six browser tests passed locally, including two live tests. The browser test is not a native Android or physical-device test.
 
-## Mobile direction
+## Android
 
-The product target is native Android navigation, not a desktop-only website. Keep routing and search contracts shared across clients. The roadmap calls for evaluating Kotlin, Jetpack Compose, MapLibre Android and Ferrostar after the backend and routing value are established. Native builds, device GPS, maneuver guidance, rerouting and offline routing are not implemented yet. Android SDK was not found at the standard local Windows SDK location; confirm the toolchain before attempting an APK. Do not expose the current loopback development API on a public network or embed provider secrets in an app. Production authentication and encrypted transport are prerequisites for phone connectivity outside a controlled local development setup.
+The native Android planner uses this endpoint. See [Android setup](android.md) for the current APK and emulator checks. The index is not full address or house-number geocoding. The backend remains necessary for online search. Do not expose the loopback development API on a public network or embed provider secrets in an app.
