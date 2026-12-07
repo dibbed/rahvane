@@ -161,7 +161,7 @@ The pack builder exports a matching ZIP alongside the tested APK with
 `--archive PATH`. Use the archive and APK from the same CI run. A different
 build may have different graph bytes. The offline engine selects the
 preferred installed region if both endpoints are covered, otherwise the
-newest known covering region. The bundled build now also prepares the separately bounded Aliabad Katul snapshot. Its native Android qualification is required before publication.
+newest known covering region. The bundled build now also prepares the separately bounded Aliabad Katul snapshot. Both bundled regions passed the network-disabled Android integration suite at commit a06ab71 (run 47858306663).
 The settings panel also accepts an explicit direct HTTPS link for the
 same authorized archive. Transfers are bounded to 64 MB and five minutes
 (with ten-second connect/read timeouts), accept no credentials, query
@@ -195,20 +195,32 @@ In settings, refresh the provided release URL or import a signed catalog
 JSON, then select and download the desired map. Use the same signed URL
 for a partial transfer. An installed remote map is read only after checking
 each file against its signed manifest; deletion does not change built-in
-maps. A newly signed release uses a new catalog sequence and release tag;
-paste the new catalog URL to refresh. There is no unattended update
-polling, automatic migration or production key rotation yet.
+maps. Versioned releases remain immutable. The development app defaults to the
+stable `maps-catalog-current` release URL; the operator updates that asset
+only after signing and publishing the next immutable sequence. Refresh is
+user-initiated, not background polling or automatic migration. Sequence 2
+preserves the original Gorgan version and adds Aliabad Katul:
+https://github.com/dibbed/rahvane/releases/tag/maps-catalog-v2.
+The current endpoint:
+https://github.com/dibbed/rahvane/releases/download/maps-catalog-current/catalog.json.
 
 `scripts/sign_map_catalog.py` verifies every archive file against the
 qualified APK before constructing a new version and signing the catalog.
 Run from the repository root with an operator-controlled P-256 private key
 outside the checkout and OpenSSL. The public development key is in
-`android/app/src/main/assets/map-catalog-public.der`. The current private
+`android/app/src/debug/assets/map-catalog-public.der`. The current private
 development key was generated locally and is not distributed or used by CI.
-Production requires separate key custody, recovery and release review.
+Release offline builds require an operator-supplied independent P-256
+public key and separate catalog channel. They must not inherit the debug
+trust root. See [production catalog key custody](map-release-operations.md).
+Production signing and physical-device approval remain release gates.
 
 The offline app CI downloads the exact pinned public catalog and map bytes
 into the test APK only, disables network, verifies the real signature,
 installs the external version, computes a route and removes the version.
-The transport's TLS and range behavior is covered separately by JVM tests.
+The transport's TLS and range behavior is covered by JVM tests. The
+additional online instrumentation test fetches immutable catalog v2,
+pauses and resumes the public Aliabad archive, installs it and routes,
+and rejects the older signed catalog. The online test runs before the
+disconnected suite.
  No remote pack is accepted merely because its own manifest hashes match.

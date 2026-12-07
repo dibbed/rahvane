@@ -346,7 +346,7 @@ class MainActivity : ComponentActivity() {
         var regions by remember {
             mutableStateOf(runCatching { OfflinePlanner.regions(this) }.getOrDefault(emptyList()))
         }
-        var catalogUrl by remember { mutableStateOf("https://github.com/dibbed/rahvane/releases/download/maps-catalog-v1/catalog.json") }
+        var catalogUrl by remember { mutableStateOf(BuildConfig.MAP_CATALOG_URL) }
         var activeRegion by remember { mutableStateOf(regions.firstOrNull()) }
         var packRevision by remember { mutableIntStateOf(0) }
         var packUrl by remember { mutableStateOf("") }
@@ -788,6 +788,7 @@ class MainActivity : ComponentActivity() {
                                             }, modifier = Modifier.testTag("region-" + region.id))
                                         }
                                         activeRegion?.let {
+                                            Text("شناسه نسخه: " + it.id, style = MaterialTheme.typography.bodySmall)
                                             val installed = offlinePlanner.installed()
                                             Text(if (installed) "نسخه محلی نصب شده است." else if (offlinePlanner.available())
                                                 "نسخه داخلی APK آماده است." else "بسته هنوز نصب نشده است.",

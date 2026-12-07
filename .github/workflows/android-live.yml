@@ -103,6 +103,8 @@ jobs:
             android/app/build/outputs/androidTest-results/connected/
             data/android-ci/*.log
             data/cloud-ci/reports/offline-app-*.json
+            data/cloud-ci/reports/public-map-download/
+            data/cloud-ci/reports/release-key-*.log
             android/app/build/outputs/connected_android_test_additional_output/
           retention-days: 7
           if-no-files-found: warn

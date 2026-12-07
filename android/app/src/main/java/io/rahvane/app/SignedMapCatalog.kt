@@ -4,7 +4,11 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -15,8 +19,16 @@ internal const val MAX_CATALOG_BYTES = 1_500_000
 internal data class CatalogMap(val region: OfflineRegion, val trust: TrustedPack, val url: String)
 internal data class SignedMapCatalog(val sequence: Long, val maps: List<CatalogMap>, val payload: ByteArray)
 
-internal fun catalogKey(der: ByteArray): PublicKey =
-    KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
+internal fun catalogKey(der: ByteArray): PublicKey {
+    require(der.size in 1..256)
+    val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der)) as ECPublicKey
+    val curve = AlgorithmParameters.getInstance("EC").apply {
+        init(ECGenParameterSpec("secp256r1"))
+    }.getParameterSpec(ECParameterSpec::class.java)
+    require(key.params.curve == curve.curve && key.params.generator == curve.generator &&
+        key.params.order == curve.order && key.params.cofactor == curve.cofactor)
+    return key
+}
 
 internal fun verifyMapCatalog(envelope: String, key: PublicKey): SignedMapCatalog {
     require(envelope.toByteArray(Charsets.UTF_8).size <= MAX_CATALOG_BYTES)

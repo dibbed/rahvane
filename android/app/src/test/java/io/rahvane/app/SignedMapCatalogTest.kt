@@ -64,4 +64,10 @@ class SignedMapCatalogTest {
         }
         assertEquals(2L, store.install(envelope(2, id = "other-next"), listOf(GORGAN)) { false }.sequence)
     }
+
+    @Test fun onlyP256PublicKeysAreAccepted() {
+        assertEquals(keys.public, catalogKey(keys.public.encoded))
+        val other = KeyPairGenerator.getInstance("EC").apply { initialize(384) }.generateKeyPair()
+        assertThrows(IllegalArgumentException::class.java) { catalogKey(other.public.encoded) }
+    }
 }

@@ -26,13 +26,25 @@ curl -fsSL --max-time 60 --max-filesize 64000000 --proto '=https' --proto-redir 
 (cd "$RAHVANE_CATALOG_TEST_ASSETS" && printf '%s\n' \
   '91d18b00d02afc476a3b96c501badc2a31e7645b744e1406788fca2afa3b8988  catalog.json' \
   'ea42da269885026bc0d1336013b1e43eed24e0ff1eb2a10fc42c7e7baaaa5367  signed-gorgan.zip' | sha256sum -c -)
-adb shell cmd connectivity airplane-mode enable
-adb shell svc wifi disable
-adb shell svc data disable
+# Exercise actual public HTTPS on the emulator before testing disconnected operation.
 cd android
 bash gradlew --no-daemon :app:testDebugUnitTest :app:connectedDebugAndroidTest \
   -PrahvaneGpsPreview=true -PrahvaneVoicePreview=true \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.PublicMapDownloadTest
+mkdir -p "$work/reports/public-map-download"
+cp -R app/build/outputs/androidTest-results/connected/. "$work/reports/public-map-download/"
+# Reset only the disposable emulator's test app; the offline suite starts with catalog v1.
+if adb shell pm path io.rahvane.app.offline | grep -q '^package:'; then
+  adb shell pm clear io.rahvane.app.offline
+fi
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+bash gradlew --no-daemon :app:connectedDebugAndroidTest \
+  -PrahvaneGpsPreview=true -PrahvaneVoicePreview=true \
   -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineAppTest
+# Verify the offline release boundary using only temporary test material.
+bash ../scripts/check_release_catalog.sh "$work/reports"
 python3 - <<'PY' | tee "$work/reports/offline-app-apk.json"
 import json
 from pathlib import Path

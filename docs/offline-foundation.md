@@ -34,14 +34,17 @@
 
 ## Release gates
 
-The Android build and both offline application tests must pass before this
-milestone is marked complete. The previously verified package is Gorgan; the build now also qualifies the pinned Aliabad Katul snapshot. The direct transfer path has unit and loopback TLS integration tests;
-Android CI and a real distribution endpoint must still be verified.
-Public map distribution uses the tested GitHub release archive, and a
-signed development catalog authorizes separately versioned archives.
-Android verification of the signed external version, the additional
-region, and transfer behavior is required. Production key custody,
-physical-device checks, larger regional coverage and automatic discovery
-of new release tags remain separate acceptance gates.
-The Docker image audit remains a deployment blocker; local map installation
-does not mitigate package CVEs. No public backend deployment is included.
+The Android build and four network-disabled application tests passed
+at commit a06ab71 (run 47858306663), including signed external Gorgan
+installation and native Aliabad routing. Public archives of those exact
+verified builds are distributed under ODbL 1.0; catalog sequence 2
+preserves the older map and adds Aliabad. The stable development endpoint
+publishes the same signed bytes as the immutable versioned catalog.
+The next acceptance checks exercise real public HTTPS pause/resume from
+Android and the independent release-key build boundary. They must pass
+before the expanded milestone is marked verified.
+
+Production key custody and recovery, release APK signing, physical-device
+checks and wider geographic coverage remain separate gates. The Docker
+image audit remains a deployment blocker; local map installation does not
+mitigate package CVEs. No public backend deployment is included.
