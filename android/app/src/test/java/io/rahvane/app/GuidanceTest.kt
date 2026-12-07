@@ -41,4 +41,18 @@ class GuidanceTest {
         assertEquals("نام معبر تغییر می‌کند", maneuverLabel(step))
         assertEquals("از میدان خارج شوید", maneuverLabel(step.copy(kind = "exit rotary")))
     }
+
+    @Test fun speechPreviewOnlyUsesKnownManeuverLabels() {
+        val step = parsePlan(payload()).routes.single().maneuvers[1]
+        assertEquals(maneuverLabel(step), maneuverSpeechText(step))
+        assertEquals(maneuverSpeechText(step), maneuverSpeechText(step.copy(roadName = "private road")))
+        assertNull(maneuverSpeechText(step.copy(modifier = "unknown")))
+    }
+
+    @Test fun onlyInstalledOfflinePersianVoiceIsEligible() {
+        assertTrue(isPreviewVoice("fa", false, false))
+        assertFalse(isPreviewVoice("fa", true, false))
+        assertFalse(isPreviewVoice("fa", false, true))
+        assertFalse(isPreviewVoice("en", false, false))
+    }
 }

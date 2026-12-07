@@ -63,3 +63,17 @@ is absent by default. This is a lifecycle test, not a physical GPS test.
 ### Saved place search
 
 Download the local name index explicitly, then select the saved-index search option. The cache can be deleted without an API token. Search works with an unreachable backend and no token, but new route requests still require the routing backend. Saved names and coordinates are map data, not a history of user searches or trips. See [local place search](places.md) for size and coverage limits.
+
+## Debug-only Persian voice sample
+
+Build the debug app with `-PrahvaneVoicePreview=true` to enable one
+explicit pre-departure speech sample from the maneuver preview. The
+ordinary debug build and release build leave it disabled. Only known
+Persian maneuver labels are sent to the installed Android TTS engine;
+road names, coordinates and tokens are not passed. A voice must advertise
+Persian, local synthesis and installed data. There is no network-voice
+fallback or automatic voice download. The engine is stopped when the
+preview closes, the route changes, GPS preview starts or the activity
+leaves the foreground. This is not live voice navigation and remains
+subject to actual device, locale, audio and driving-safety validation.
+See the [Android TTS engine contract](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine).

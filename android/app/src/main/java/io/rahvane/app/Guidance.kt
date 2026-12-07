@@ -43,8 +43,10 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
     }
 }
 
+private const val UNAVAILABLE_MANEUVER = "دستور این مرحله قابل نمایش نیست"
+
 fun maneuverLabel(step: Maneuver): String {
-    val unavailable = "دستور این مرحله قابل نمایش نیست"
+    val unavailable = UNAVAILABLE_MANEUVER
     val turn = when (step.modifier) {
         "left" -> "به چپ بپیچید"
         "right" -> "به راست بپیچید"
@@ -66,3 +68,10 @@ fun maneuverLabel(step: Maneuver): String {
         else -> unavailable
     }
 }
+
+
+internal fun maneuverSpeechText(step: Maneuver): String? =
+    maneuverLabel(step).takeUnless { it == UNAVAILABLE_MANEUVER }
+
+internal fun isPreviewVoice(language: String, requiresNetwork: Boolean, notInstalled: Boolean) =
+    language == "fa" && !requiresNetwork && !notInstalled

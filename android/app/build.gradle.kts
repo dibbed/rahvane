@@ -32,8 +32,15 @@ android {
                 "boolean", "GPS_PREVIEW",
                 (providers.gradleProperty("rahvaneGpsPreview").orNull == "true").toString(),
             )
+            buildConfigField(
+                "boolean", "VOICE_PREVIEW",
+                (providers.gradleProperty("rahvaneVoicePreview").orNull == "true").toString(),
+            )
         }
-        release { buildConfigField("boolean", "GPS_PREVIEW", "false") }
+        release {
+            buildConfigField("boolean", "GPS_PREVIEW", "false")
+            buildConfigField("boolean", "VOICE_PREVIEW", "false")
+        }
     }
     buildFeatures {
         compose = true

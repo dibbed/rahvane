@@ -60,6 +60,22 @@ class MainActivity : ComponentActivity() {
     private var previewStatus by mutableStateOf("")
     private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
+    private var speechPreview: SpeechPreview? = null
+    private var speechStatus by mutableStateOf("")
+
+    private fun stopSpeechPreview() {
+        speechPreview?.stop()
+        speechPreview = null
+        speechStatus = ""
+    }
+
+    private fun playSpeechPreview(text: String) {
+        if (!BuildConfig.VOICE_PREVIEW || !activityResumed) return
+        stopSpeechPreview()
+        speechPreview = SpeechPreview(this).also { preview ->
+            preview.play(text) { speechStatus = it }
+        }
+    }
     private val previewPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -126,6 +142,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startGpsPreview(shape: List<Coordinate>) {
         if (!BuildConfig.GPS_PREVIEW || !activityResumed || gpsPreview.isActive) return
+        stopSpeechPreview()
         if (!hasPreciseLocation()) {
             previewPermission.launch(arrayOf(
                 Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -200,6 +217,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestLocation() {
+        stopSpeechPreview()
         stopGpsPreview()
         if (hasLocationPermission()) locate() else permissions.launch(arrayOf(
             Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
@@ -333,7 +351,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(plan, selected) { if (gpsPreview.isActive) stopGpsPreview() }
+        LaunchedEffect(plan, selected) {
+            if (gpsPreview.isActive) stopGpsPreview()
+            stopSpeechPreview()
+        }
         LaunchedEffect(previewFreshUntilNs) {
             val deadline = previewFreshUntilNs
             if (deadline > 0) {
@@ -525,11 +546,20 @@ class MainActivity : ComponentActivity() {
                     val maneuvers = result.routes[selected].maneuvers
                     var expanded by remember(result, selected) { mutableStateOf(false) }
                     if (maneuvers.isNotEmpty()) {
-                        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expanded = !expanded; if (!expanded) stopSpeechPreview() }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (expanded) "بستن پیش‌نمایش مسیر" else "پیش‌نمایش مراحل مسیر")
                         }
                         if (expanded) {
                             Text("فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
+                            if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy) {
+                                val sample = maneuvers.drop(1).firstNotNullOfOrNull(::maneuverSpeechText)
+                                if (sample != null) {
+                                    OutlinedButton(onClick = { playSpeechPreview(sample) }) {
+                                        Text("پخش نمونه صوتی فارسی")
+                                    }
+                                    if (speechStatus.isNotEmpty()) Text(speechStatus)
+                                }
+                            }
                             for (step in maneuvers.take(50)) {
                                 Text(maneuverLabel(step), style = MaterialTheme.typography.bodyMedium)
                                 if (step.roadName.isNotBlank()) Text(step.roadName, style = MaterialTheme.typography.bodySmall)
@@ -550,6 +580,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); activityResumed = true; mapView.onResume() }
     override fun onPause() {
         activityResumed = false
+        stopSpeechPreview()
         stopGpsPreview()
         locationRequest?.cancel()
         locationRequest = null
@@ -557,7 +588,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
     override fun onStop() { mapView.onStop(); super.onStop() }
-    override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { stopSpeechPreview(); mapView.onDestroy(); super.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

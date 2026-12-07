@@ -85,4 +85,12 @@ class RouteMonitorTest {
         assertEquals(RouteStatus.UNCERTAIN to false, observe(54.4315, 15))
         assertEquals(RouteStatus.OFF_ROUTE to true, observe(54.4315, 18))
     }
+
+    @Test fun freshnessRejectsNonpositiveClocksAndZeroAccuracy() {
+        assertFalse(freshFix(fix(36.84, 54.43, 0), 0))
+        assertFalse(freshFix(fix(36.84, 54.43, -1), 0))
+        assertFalse(freshFix(fix(36.84, 54.43, 1, 0.0), 1000))
+        assertFalse(freshFix(GpsFix(Coordinate(36.84, 54.43), 8.0, Long.MIN_VALUE), Long.MAX_VALUE))
+        assertTrue(freshFix(fix(36.84, 54.43, 1), 1000))
+    }
 }

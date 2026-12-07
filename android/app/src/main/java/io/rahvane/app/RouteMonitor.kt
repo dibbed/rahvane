@@ -42,8 +42,8 @@ fun distanceToRoute(point: Coordinate, shape: List<Coordinate>): Double {
 }
 
 fun freshFix(fix: GpsFix, nowMs: Long) =
-    fix.accuracyM.isFinite() && fix.accuracyM in 0.0..MAX_ACCURACY_M &&
-        nowMs - fix.elapsedMs in 0..MAX_FIX_AGE_MS
+    fix.accuracyM.isFinite() && fix.accuracyM > 0 && fix.accuracyM <= MAX_ACCURACY_M &&
+        fix.elapsedMs > 0 && nowMs >= fix.elapsedMs && nowMs - fix.elapsedMs <= MAX_FIX_AGE_MS
 
 class RouteMonitor(private val shape: List<Coordinate>) {
     init { require(shape.size in 2..20_000) }
