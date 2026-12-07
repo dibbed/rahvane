@@ -232,3 +232,59 @@ def test_valhalla_recognizes_known_no_route_codes(code, expected):
             assert result.providers[0].status == expected
 
     asyncio.run(run())
+
+
+def test_route_distance_cannot_ignore_a_large_geometry_detour():
+    async def run():
+        geometry = [GEOMETRY[0], [54.46, 36.88], GEOMETRY[-1]]
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response(180, geometry)))
+        ) as client:
+            result = await Router([Valhalla(client, "http://localhost:8002")]).route(
+                RouteRequest(**REQUEST)
+            )
+            assert not result.routes
+            assert result.providers[0].status == "invalid_response"
+
+    asyncio.run(run())
+
+
+def test_router_rejects_misattributed_provider_routes():
+    async def run():
+        class WrongProvider(Valhalla):
+            name = "wrong"
+
+            async def routes(self, request):
+                return await Valhalla(self.client, "http://upstream").routes(request)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response()))
+        ) as client:
+            router = Router([WrongProvider(client, "http://upstream"), Valhalla(client, "http://upstream")])
+            result = await router.route(RouteRequest(**REQUEST))
+            assert [r.provider for r in result.routes] == ["valhalla"]
+            assert [p.status for p in result.providers] == ["invalid_response", "ok"]
+
+    asyncio.run(run())
+
+
+def test_unexpected_provider_failure_is_isolated_and_redacted(caplog):
+    async def run():
+        class BrokenProvider:
+            name = "broken"
+
+            async def routes(self, request):
+                raise RuntimeError("sensitive upstream response")
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response()))
+        ) as client:
+            result = await Router([BrokenProvider(), Valhalla(client, "http://upstream")]).route(
+                RouteRequest(**REQUEST)
+            )
+            assert len(result.routes) == 1
+            assert [p.status for p in result.providers] == ["unavailable", "ok"]
+
+    asyncio.run(run())
+    assert "RuntimeError" in caplog.text
+    assert "sensitive upstream response" not in caplog.text
