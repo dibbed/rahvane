@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The first development slice supports an operator-managed Valhalla instance. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
+The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android planner. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
@@ -44,13 +44,24 @@ Run the experimental median-bias baseline on lawfully obtained, consented observ
 uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-10T00:00:00Z
 ```
 
-See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. No travel data is collected by the API, and evaluation does not change live routing.
+See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. Opt-in trip timing is disabled by default, and evaluation does not change live routing.
 
 ## Web client
 
 The local Persian route planner uses React, TypeScript and MapLibre. See [web setup](docs/web.md) for running it against the authenticated backend, preparing local OSM linework and browser tests. External providers remain disabled.
 
 For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
+
+## Android planner
+
+See [Android setup and feature boundaries](docs/android.md). Android can show
+a qualified pre-trip preview of supported maneuvers when enabled by the
+operator. This is not live voice guidance, on-device route calculation or
+validated navigation while driving.
+
+For development evidence, see the [local workload benchmark](docs/routing-benchmark.md)
+and [desktop offline graph check](docs/offline-routing.md). Neither is a
+production or on-device performance claim.
 
 ## Opt-in evaluation
 
