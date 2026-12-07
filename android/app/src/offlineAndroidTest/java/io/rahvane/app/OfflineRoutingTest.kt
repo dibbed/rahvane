@@ -2,6 +2,7 @@ package io.rahvane.app
 
 import android.Manifest
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,7 +51,11 @@ class OfflineRoutingTest {
         }
 
         try {
+            val copyStarted = SystemClock.elapsedRealtime()
             copyTiles("tiles", tileDir)
+            val copyMs = SystemClock.elapsedRealtime() - copyStarted
+            val tileBytes = tileDir.walkTopDown().filter(File::isFile).sumOf(File::length)
+            assertTrue("The offline fixture must contain graph tiles", tileBytes > 0L)
             val configJson = JSONObject(assets.open("config.json").bufferedReader().use { it.readText() })
             configJson.getJSONObject("mjolnir").apply {
                 put("tile_dir", tileDir.absolutePath)
@@ -70,17 +75,24 @@ class OfflineRoutingTest {
                 "{\"lat\":43.738293,\"lon\":7.424532}" to "{\"lat\":43.738264,\"lon\":7.419033}"
             )
 
+            val openStarted = SystemClock.elapsedRealtime()
             Valhalla(context, config).use { engine ->
+                val openMs = SystemClock.elapsedRealtime() - openStarted
+                val routeTimesMs = mutableListOf<Long>()
                 endpoints.forEach { (from, to) ->
                     val request = requireNotNull(requestAdapter.fromJson(
                         """{"locations":[${from},${to}],"costing":"auto","units":"km"}"""
                     ))
+                    val routeStarted = SystemClock.elapsedRealtime()
                     val result = engine.route(request) as ValhallaResponse.Json
+                    routeTimesMs += SystemClock.elapsedRealtime() - routeStarted
                     val trip = JSONObject(responseAdapter.toJson(result.jsonResponse)).getJSONObject("trip")
                     assertTrue(trip.getJSONObject("summary").getDouble("length") > 0.0)
                     assertTrue(trip.getJSONArray("legs").length() > 0)
                     assertTrue(trip.getJSONArray("legs").getJSONObject(0).getString("shape").isNotBlank())
                 }
+                requireOffline()
+                Log.i("RahvaneOfflineProbe", "tileBytes=$tileBytes copyMs=$copyMs openMs=$openMs routeMs=$routeTimesMs")
             }
             requireOffline()
             Log.i("RahvaneOfflineProbe", "Two public routes calculated with networking disabled")
