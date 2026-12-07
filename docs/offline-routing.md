@@ -71,10 +71,11 @@ rather than masking them or using two fixtures to set a release threshold.
 The opt-in build uses application ID `io.rahvane.app.offline` and starts in
 local mode with the fixed December 5, 2026 Gorgan fixture. The engine is
 native Valhalla mobile 0.6.1, previously qualified on an emulator. This is
-a bounded driving-route preview, not live navigation. Only one route is
-returned, without traffic, alternative ranking, voice instructions or
-route-adherence verification. The UI distinguishes local calculation from
-server mode, and local search uses the bundled named-place/address index.
+a bounded driving-route preview, not live navigation. Only one route is returned, without traffic, alternative ranking or
+route-adherence verification. The local native maneuver preview is for
+review before departure; automatic spoken turns are not enabled. The UI distinguishes local calculation from
+server mode, and local search uses the validated source/places snapshot
+(the same schema as the backend index endpoint).
 No token or external service is needed in local mode.
 
 `scripts/cloud_prepare.sh` builds the same map, country-qualified graph and
@@ -96,3 +97,48 @@ and security review remain required before a public production release.
 The packaged map data are attributed to OpenStreetMap contributors under
 ODbL 1.0; the reproducible source snapshots and provenance are under
 [tests/fixtures/osm](../tests/fixtures/osm/README.md).
+
+### Installed region catalog and mobile controls
+
+The embedded region catalog supports up to 16 distinct package identifiers
+and directories. Each entry declares date, bounding box, interior buffer
+and asset bytes. The current build packages only Gorgan; there is no remote
+region download, update or removal protocol. The packer and UI agree on
+the catalog and each selected region must match its asset manifest.
+
+The optional hybrid mode tries the explicitly configured online server first,
+then switches to an installed region only on connection, DNS, timeout or
+no-route-to-host errors, when both endpoints are within the region. Auth,
+TLS, API status and malformed response errors are not fallback triggers.
+Local mode never silently sends a route to the network. A fallback uses the
+local map and the single native route, not a combination of providers.
+
+The opt-in debug package exposes foreground GPS progress. Estimates are
+proportional to initial distance and ETA, not a live ETA predictor. Ambiguous
+route crossings and unreliable samples suppress estimates. Qualified server
+steps can be shown as estimated upcoming maneuvers; native mobile directions
+are only for pre-departure review because per-route country/driving-side
+metadata is not available in the native response. Native maneuver indices,
+lengths and sequence are checked against the decoded shape. Unknown types
+are not spoken. See Valhalla's route API reference for numeric types:
+https://valhalla.github.io/valhalla/api/route/api-reference/.
+
+Local speech requires an installed Persian offline Android voice. Each
+known step can be played explicitly before travel; no automatic voice turns
+or download/network fallback are implemented. The emulator does not prove
+that a Persian voice is installed or audible on a physical phone.
+
+The foreground GPS mode can use a longer minimum interval and displacement
+(5 s / 5 m instead of 2 s / 0 m). This is an experimental request policy,
+not measured battery savings. It stops on pause, route change or settings.
+Automatic recalculation is separately opt-in, local-only, requires sustained
+valid off-route evidence and permits one attempt per explicitly started
+preview. It retires that preview before recalculation and requires the user
+to start a new one. It is not continuous turn-by-turn navigation.
+
+Favorites are manually saved, bounded to 50 entries, written atomically in
+private app storage, and individually or collectively deletable. No GPS
+history or token is saved. The night palette applies to the map and Compose
+UI and persists as a local preference. The normal server-only build remains
+separate. Physical-device GPS, battery, speech and road-safety evaluation
+remain outstanding.

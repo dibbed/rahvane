@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private var previewMonitor: RouteMonitor? = null
     private var previewActive by mutableStateOf(false)
     private var previewStatus by mutableStateOf("")
+    private var progressEstimate by mutableStateOf<ProgressEstimate?>(null)
+    private var pendingReroute by mutableStateOf<Pair<Route, GpsFix>?>(null)
     private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
     private var speechPreview: SpeechPreview? = null
@@ -164,7 +166,8 @@ class MainActivity : ComponentActivity() {
     private fun isMock(location: Location): Boolean =
         if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
 
-    private fun startGpsPreview(shape: List<Coordinate>) {
+    private fun startGpsPreview(route: Route, batterySaver: Boolean, autoReroute: Boolean) {
+        val shape = route.geometry
         if (!BuildConfig.GPS_PREVIEW || !activityResumed || gpsPreview.isActive) return
         stopSpeechPreview()
         if (!hasPreciseLocation()) {
@@ -185,6 +188,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val monitor = RouteMonitor(shape)
+        val progress = runCatching { RouteProgress(route) }.getOrNull()
+        val reroute = RerouteGate(autoReroute)
         previewMonitor = monitor
         previewStatus = "در انتظار نمونهٔ تازه GPS"
         try {
@@ -195,7 +200,8 @@ class MainActivity : ComponentActivity() {
                         if (provider == LocationManager.GPS_PROVIDER) accept(null)
                     }
                 }
-                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 0f, mainExecutor, callback)
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, gpsIntervalMs(batterySaver),
+                    gpsDistanceM(batterySaver), mainExecutor, callback)
                 val unregister: () -> Unit = { manager.removeUpdates(callback) }
                 unregister
             }) { location ->
@@ -210,11 +216,18 @@ class MainActivity : ComponentActivity() {
                     previewFreshUntilNs = deadline ?: 0L
                     if (deadline == null) {
                         monitor.resetEvidence()
+                        progressEstimate = null
                         previewStatus = "نمونه برای پایش قابل استفاده نیست."
                     } else {
                         val sample = GpsFix(Coordinate(location.latitude, location.longitude),
                             location.accuracy.toDouble(), location.elapsedRealtimeNanos / 1_000_000L)
-                        previewStatus = when (monitor.update(sample, nowNs / 1_000_000L)) {
+                        val nowMs = nowNs / 1_000_000L
+                        val status = monitor.update(sample, nowMs)
+                        progressEstimate = progress?.estimate(sample, nowMs, status)
+                        if (reroute.accept(status, sample, nowMs, activityResumed)) {
+                            pendingReroute = route to sample
+                        }
+                        previewStatus = when (status) {
                             RouteStatus.NEAR_ROUTE -> "نزدیک خط مسیر؛ خیابان تأیید نشده."
                             RouteStatus.UNCERTAIN -> "موقعیت نسبت به مسیر نامطمئن است."
                             RouteStatus.OFF_ROUTE -> "احتمال فاصله گرفتن از خط مسیر."
@@ -233,10 +246,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopGpsPreview() {
+        stopSpeechPreview()
         previewActive = false
         previewStatus = ""
         previewFreshUntilNs = 0L
         previewMonitor = null
+        progressEstimate = null
+        pendingReroute = null
         gpsPreview.stop()
     }
 
@@ -364,6 +380,9 @@ class MainActivity : ComponentActivity() {
         var message by remember { mutableStateOf("") }
         var messageIsError by remember { mutableStateOf(false) }
         var penalty by remember { mutableIntStateOf(0) }
+        var batterySaver by remember { mutableStateOf(false) }
+        var autoReroute by remember { mutableStateOf(false) }
+        var hybridFallback by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -437,6 +456,8 @@ class MainActivity : ComponentActivity() {
                 delay(remainingNs / 1_000_000L + 1L)
                 if (gpsPreview.isActive && previewFreshUntilNs == deadline) {
                     previewMonitor?.resetEvidence()
+                    progressEstimate = null
+                    pendingReroute = null
                     previewStatus = "آخرین نمونه دیگر تازه نیست."
                     previewFreshUntilNs = 0L
                 }
@@ -457,6 +478,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun launchRequest(action: () -> Any?, local: Boolean = false, onSuccess: (Any?) -> Unit) {
+            stopGpsPreview()
             locationRequest?.cancel()
             locationRequest = null
             gpsStatus = ""
@@ -481,6 +503,28 @@ class MainActivity : ComponentActivity() {
                         else -> "دریافت اطلاعات ناموفق بود. تنظیمات اتصال را بررسی کنید."
                     }
                 } finally { busy = false }
+            }
+        }
+        LaunchedEffect(pendingReroute) {
+            val (oldRoute, sample) = pendingReroute ?: return@LaunchedEffect
+            val endpoint = parseCoordinate(destination)
+            val now = SystemClock.elapsedRealtime()
+            if (!previewActive || !activityResumed || busy || !useOffline ||
+                plan?.routes?.getOrNull(selected) !== oldRoute || endpoint == null ||
+                !freshFix(sample, now) || activeRegion?.contains(sample.point) != true ||
+                activeRegion?.contains(endpoint) != true || sample.point == endpoint) {
+                pendingReroute = null
+                return@LaunchedEffect
+            }
+            // One automatic local recalculation, then require another explicit preview start.
+            stopGpsPreview()
+            origin = format(sample.point)
+            originName = "موقعیت فعلی"
+            plan = null
+            launchRequest({ offlinePlanner.plan(sample.point, endpoint) }, local = true) {
+                plan = it as Plan
+                selected = 0
+                message = "مسیر آفلاین دوباره محاسبه شد. برای ادامه پایش، آن را دوباره شروع کنید."
             }
         }
         LaunchedEffect(useOffline, activeRegion) {
@@ -524,11 +568,28 @@ class MainActivity : ComponentActivity() {
                 settingsOpen = true
                 messageIsError = true
                 message = "برای محاسبه مسیر، اتصال سرور را در تنظیمات وارد کنید."
-            } else launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) }) {
-                val result = it as Plan
-                plan = result
-                selected = result.ranking.first().index
-                searchOpen = false
+            } else {
+                val fallback = hybridFallback && BuildConfig.OFFLINE_ROUTING
+                val region = activeRegion
+                launchRequest({
+                    val result = planWithFallback(fallback, region, a, b,
+                        online = { RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) },
+                        offline = { offlinePlanner.plan(a, b) })
+                    result to if (result.usedFallback) offlinePlanner.roads() else null
+                }) {
+                    @Suppress("UNCHECKED_CAST")
+                    val (result, offlineRoads) = it as Pair<HybridResult, RoadMap?>
+                    if (result.usedFallback) {
+                        useOffline = true
+                        roadData = offlineRoads
+                        showingOfflineMap = true
+                        penalty = 0
+                        message = "ارتباط سرور قطع بود؛ مسیر روی گوشی محاسبه شد."
+                    }
+                    plan = result.plan
+                    selected = result.plan.ranking.first().index
+                    searchOpen = false
+                }
             }
         }
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
@@ -546,6 +607,7 @@ class MainActivity : ComponentActivity() {
                         focus.clearFocus()
                         keyboard?.hide()
                         mapPicking = false
+                        stopGpsPreview()
                         settingsOpen = !settingsOpen
                     },
                         modifier = Modifier.testTag("settings").heightIn(min = 48.dp)) {
@@ -642,7 +704,27 @@ class MainActivity : ComponentActivity() {
                                         }
                                         Text("© OpenStreetMap contributors · ODbL 1.0", style = MaterialTheme.typography.bodySmall)
                                     }
+                                    if (BuildConfig.GPS_PREVIEW) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(checked = batterySaver, enabled = !busy && !previewActive,
+                                                onCheckedChange = { batterySaver = it }, modifier = Modifier.testTag("battery-saver"))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("GPS کم‌مصرف آزمایشی")
+                                        }
+                                        Text("در حالت کم‌مصرف، فاصله درخواست GPS حداقل ۵ ثانیه و ۵ متر است؛ در توقف، پیشرفت ممکن است نامطمئن شود.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
                                     if (!useOffline) {
+                                    if (BuildConfig.OFFLINE_ROUTING) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(checked = hybridFallback, enabled = !busy, onCheckedChange = { hybridFallback = it },
+                                                modifier = Modifier.testTag("hybrid-fallback"))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("بازگشت به موتور آفلاین هنگام قطع اتصال")
+                                        }
+                                        Text("فقط خطای شبکه و نقاط داخل بسته؛ خطای توکن یا TLS پنهان نمی‌شود.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
                                     SectionHeading("اتصال و داده‌های محلی", "توکن فقط در همین نشست نگهداری می‌شود.")
                                     OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null; showingOfflineMap = false; message = "" }, label = { Text("آدرس سرور") },
                                         singleLine = true, enabled = !busy, textStyle = coordinateStyle, modifier = Modifier.fillMaxWidth().testTag("server"))
@@ -860,17 +942,41 @@ class MainActivity : ComponentActivity() {
                                         }
                                         Text("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.", style = MaterialTheme.typography.bodySmall)
                                         if (BuildConfig.GPS_PREVIEW) {
+                                            if (useOffline) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Checkbox(checked = autoReroute, enabled = !previewActive && !busy,
+                                                        onCheckedChange = { autoReroute = it }, modifier = Modifier.testTag("auto-reroute"))
+                                                    Text("یک مسیریابی مجدد خودکار آفلاین در هر پایش", modifier = Modifier.weight(1f))
+                                                }
+                                            }
                                             OutlinedButton(
                                                 enabled = !busy,
                                                 modifier = Modifier.testTag("gps-preview"),
                                                 onClick = {
                                                     if (previewActive) stopGpsPreview()
-                                                    else startGpsPreview(result.routes[selected].geometry)
+                                                    else startGpsPreview(result.routes[selected], batterySaver, useOffline && autoReroute)
                                                 },
                                             ) {
                                                 Text(if (previewActive) "توقف پایش محلی GPS" else "شروع آزمایشی پایش محلی GPS")
                                             }
                                             if (previewStatus.isNotEmpty()) Text(previewStatus)
+                                            progressEstimate?.let { estimate ->
+                                                Surface(color = MaterialTheme.colorScheme.primaryContainer,
+                                                    shape = RoundedCornerShape(12.dp)) {
+                                                    Column(Modifier.fillMaxWidth().padding(12.dp).testTag("route-progress"),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Text("فاصله باقی‌مانده: " + formatDistance(estimate.remainingM),
+                                                            style = MaterialTheme.typography.titleMedium)
+                                                        Text("زمان تقریبی بر پایه ETA اولیه: " + formatEta(estimate.remainingSeconds))
+                                                        estimate.nextStep?.let { step ->
+                                                            Text("مرحله بعدی: " + maneuverLabel(step))
+                                                            estimate.metresToNext?.let { Text(formatDistance(it) + " تا مرحله") }
+                                                        }
+                                                        Text("فقط تخمین از خط مسیر؛ خیابان و جهت حرکت تأیید نشده.",
+                                                            style = MaterialTheme.typography.bodySmall)
+                                                    }
+                                                }
+                                            }
                                         }
                                         val maneuvers = result.routes[selected].maneuvers
                                         var expanded by remember(result, selected) { mutableStateOf(false) }
@@ -879,7 +985,9 @@ class MainActivity : ComponentActivity() {
                                                 Text(if (expanded) "بستن پیش‌نمایش مسیر" else "پیش‌نمایش مراحل مسیر")
                                             }
                                             if (expanded) {
-                                                Text("فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
+                                                Text(if (result.routes[selected].provider == "valhalla_offline")
+                                                        "دستورهای بومی موتور برای مرور قبل از حرکت؛ جهت رانندگی مسیر به‌طور مستقل تأیید نشده است."
+                                                        else "فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
                                                 if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy) {
                                                     val sample = maneuvers.drop(1).firstNotNullOfOrNull(::maneuverSpeechText)
                                                     if (sample != null) {
@@ -889,8 +997,15 @@ class MainActivity : ComponentActivity() {
                                                         if (speechStatus.isNotEmpty()) Text(speechStatus)
                                                     }
                                                 }
-                                                for (step in maneuvers.take(50)) {
-                                                    Text(maneuverLabel(step), style = MaterialTheme.typography.bodyMedium)
+                                                for ((index, step) in maneuvers.take(50).withIndex()) {
+                                                    Text(localDigits((index + 1).toString()) + ". " + maneuverLabel(step),
+                                                        style = MaterialTheme.typography.bodyMedium)
+                                                    if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy) {
+                                                        maneuverSpeechText(step)?.let { sample ->
+                                                            TextButton(onClick = { playSpeechPreview(sample) },
+                                                                modifier = Modifier.testTag("speak-step-$index")) { Text("پخش صوتی مرحله") }
+                                                        }
+                                                    }
                                                     if (step.roadName.isNotBlank()) Text(step.roadName, style = MaterialTheme.typography.bodySmall)
                                                     if (step.distance > 0) Text(String.format(Locale.US, "%.0f متر تا مرحله بعد", step.distance),
                                                         style = MaterialTheme.typography.bodySmall)

@@ -1,6 +1,8 @@
 package io.rahvane.app
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.test.platform.io.PlatformTestStorageRegistry
 import android.net.ConnectivityManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -26,6 +28,17 @@ class OfflineAppTest {
         }
     }
 
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?: error("No emulator screenshot")
+        try {
+            PlatformTestStorageRegistry.getInstance().openOutputFile(name).use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { image.recycle() }
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()
@@ -38,6 +51,7 @@ class OfflineAppTest {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("route-0").assertIsSelected()
+        capture("offline-route.png")
         assertDisconnected()
         rule.onNodeWithTag("destination").performScrollTo().performTextReplacement("35.6892, 51.3890")
         rule.onNodeWithTag("plan-route").performClick()
@@ -52,11 +66,32 @@ class OfflineAppTest {
         // Verify a real result against the bundled index independently of the query field.
         val planner = OfflinePlanner(InstrumentationRegistry.getInstrumentation().targetContext)
         assertTrue(planner.search("گرگان", null).isNotEmpty())
+        val native = planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44))
+        assertTrue("Native maneuver data must survive serialization", native.routes.single().maneuvers.isNotEmpty())
+        assertEquals("depart", native.routes.single().maneuvers.first().kind)
+        assertEquals("arrive", native.routes.single().maneuvers.last().kind)
         rule.onNodeWithTag("destination").performScrollTo().performTextReplacement("36.842, 54.435")
         rule.onNodeWithTag("plan-route").performClick()
         rule.waitUntil(45_000) {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()
         }
+        assertDisconnected()
+        rule.onNodeWithTag("favorites-toggle").performScrollTo().performClick()
+        rule.onNodeWithTag("favorite-name").performScrollTo().performTextReplacement("نقطه آزمایشی")
+        rule.onNodeWithTag("favorite-save").performScrollTo().performClick()
+        rule.waitUntil(20_000) {
+            rule.onAllNodesWithTag("favorite-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("favorite-0").performScrollTo().performClick()
+        val stored = FavoriteStore(InstrumentationRegistry.getInstrumentation().targetContext.filesDir).read()
+        assertEquals("نقطه آزمایشی", stored.single().name)
+        rule.onNodeWithTag("settings").performClick()
+        rule.onNodeWithTag("region-gorgan-261205").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("night-mode").performScrollTo().performClick()
+        rule.onNodeWithTag("night-mode").assertIsOn()
+        rule.onNodeWithTag("settings").performClick()
+        rule.onNodeWithTag("plan-route").assertIsDisplayed()
+        capture("offline-night.png")
         assertDisconnected()
     }
 }

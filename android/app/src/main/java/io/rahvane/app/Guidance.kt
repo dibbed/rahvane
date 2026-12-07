@@ -8,7 +8,8 @@ data class Maneuver(
     val location: Coordinate,
     val distance: Double,
     val roadName: String,
-    val exitNumber: Int?
+    val exitNumber: Int?,
+    val shapeIndex: Int? = null,
 )
 
 fun parseManeuvers(data: JSONObject?): List<Maneuver> {

@@ -46,6 +46,7 @@ internal fun offlinePlan(
     val points = decodeOfflineShape(legs.getJSONObject(0).getString("shape"))
     require(points.all { region.contains(it, interior = false) })
     require(separation(origin, points.first()) <= 100 && separation(destination, points.last()) <= 100)
-    val route = Route("valhalla_offline", distance, time, points)
+    val maneuvers = parseOfflineManeuvers(legs.getJSONObject(0), points)
+    val route = Route("valhalla_offline", distance, time, points, maneuvers)
     return Plan(listOf(route), listOf(RankedRoute(0, time)), "only_candidate")
 }

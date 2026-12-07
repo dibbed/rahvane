@@ -15,6 +15,7 @@ adb shell svc wifi disable
 adb shell svc data disable
 cd android
 bash gradlew --no-daemon :app:testDebugUnitTest :app:connectedDebugAndroidTest \
+  -PrahvaneGpsPreview=true -PrahvaneVoicePreview=true \
   -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineAppTest
 python3 - <<'PY' | tee "$work/reports/offline-app-apk.json"
 import json

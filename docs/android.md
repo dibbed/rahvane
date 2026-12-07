@@ -105,3 +105,5 @@ direction within the Persian UI. A map viewport resize refits the current
 route or loaded region after layout, with padding bounded by map size.
 The emulator test checks the actual visible selected line in the map image
 (not just route-card semantics) before saving its route screenshot.
+
+See [mobile offline controls](offline-routing.md#installed-region-catalog-and-mobile-controls) for the debug region catalog, progress, one-shot reroute, hybrid fallback, local favorites and night mode.
