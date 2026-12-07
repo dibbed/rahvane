@@ -40,3 +40,14 @@ The replay logic is only in Gradle test source sets. It neither requests
 Android location permissions nor activates foreground monitoring, rerouting,
 voice prompts, tracking, or telemetry in the app. It is not a GPS-provider,
 road-level map-matching, on-road safety, or battery test.
+
+## Debug-only foreground GPS preview
+
+The ordinary APK and all release variants leave this preview disabled. A
+developer can opt in using `-PrahvaneGpsPreview=true` when building the debug
+variant. After planning a route, an explicit button starts local sampling
+with precise foreground permission. Granting permission does not start
+sampling by itself. Stop, route changes and leaving the foreground cancel
+the registration. The preview displays only whether a fresh sample was
+received and its estimated accuracy. It does not record or transmit samples,
+match to a road, reroute, speak, or provide driving guidance.
