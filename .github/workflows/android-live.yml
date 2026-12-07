@@ -20,6 +20,17 @@ on:
       - 'scripts/prepare_web_map.sh'
       - 'uv.lock'
       - '.github/workflows/android-live.yml'
+  workflow_call:
+    inputs:
+      gps_preview:
+        type: boolean
+        default: false
+      offline_probe:
+        type: boolean
+        default: false
+      offline_region:
+        type: string
+        default: monaco
   workflow_dispatch:
     inputs:
       gps_preview:
@@ -77,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: android-live-test-reports
+          name: android-${{ inputs.offline_probe && 'offline' || 'live' }}-test-reports
           path: |
             android/app/build/reports/androidTests/connected/
             android/app/build/outputs/androidTest-results/connected/

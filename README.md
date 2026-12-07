@@ -95,3 +95,7 @@ provider identity, endpoint direction, geometry length and speed plausibility
 before ranking. An invalid batch is excluded without discarding other providers'
 responses. These checks do not establish road legality, turn restrictions or
 traffic conditions.
+
+### Hosted integration checks
+
+See [cloud integration](docs/cloud-integration.md) for the disposable GitHub Actions graph, HTTP, browser and Android checks. No persistent server is required.
