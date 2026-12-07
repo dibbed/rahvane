@@ -165,3 +165,12 @@ def test_api_can_record_a_server_issued_prediction_without_storing_locations(tmp
             assert app.state.trips.observations(datetime.now(UTC))[0].prediction_source == "server_issued"
 
     asyncio.run(run())
+
+def test_trip_connections_use_sqlite_defensive_mode(tmp_path):
+    import sqlite3
+
+    store = TripStore(tmp_path / "trips.sqlite")
+    with store.transaction() as db:
+        assert db.getconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE) is True
+        assert db.execute("PRAGMA trusted_schema").fetchone()[0] == 0
+        assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1

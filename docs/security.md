@@ -16,3 +16,22 @@ The security workflow audits the locked Python runtime requirements and npm depe
 The one historical Gitleaks exception identifies a constant used by the original loopback-only Docker smoke fixture, introduced in `9be7027`. The current smoke test generates a disposable token. No rules or paths are broadly excluded.
 
 The Alpine runtime removes build-time uv and applies available OS updates. On 2026-12-07 Grype still reported four high-severity sqlite-libs findings (CVE-2026-119586, CVE-2026-119373, CVE-2026-119379, CVE-2026-119374), without a fixed package version. The image scan fails and must remain a deployment gate. Local development checks are not production clearance.
+
+## Local resource and database limits
+
+The protected API admits at most 32 concurrent requests per process,
+including request-body reads and upstream work. It rejects excess requests
+with 503 and Retry-After rather than building an unbounded queue. Admission
+is released on normal completion, exceptions and cancellation. The global
+rate limit still applies. These are local safeguards, not per-account
+isolation or a distributed gateway.
+
+Every trip-store connection enables SQLite defensive mode, disables trusted
+schema and retains secure deletion. Only operator-owned database paths and
+parameterized, application-defined SQL are supported. These settings reduce
+exposure to unsafe database features but are not patches for the reported
+SQLite CVEs; the image audit remains a hard gate. SQLite upstream lists
+three of the current high-severity library findings as fixed in 3.54.0 and
+describes CVE-2026-119586 as a command-line recovery issue
+(https://www.sqlite.org/cves.html). The original Alpine experiment and the
+Alpine 3.25 trial have not produced a clean scan.

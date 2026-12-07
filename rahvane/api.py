@@ -86,7 +86,7 @@ async def valhalla_available(client: httpx.AsyncClient, url: str) -> bool:
 def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
-    max_body_bytes: int = 16_384, requests_per_minute: int = 120,
+    max_body_bytes: int = 16_384, requests_per_minute: int = 120, max_inflight_requests: int = 32,
     roads_path: str | None = None, guidance_country: str | None = None,
     enable_map_matching: bool = False
 ) -> FastAPI:
@@ -110,7 +110,8 @@ def create_app(
 
     app = FastAPI(title="Rahvane", lifespan=lifespan)
     app.add_middleware(
-        ApiLimits, max_body_bytes=max_body_bytes, requests_per_minute=requests_per_minute
+        ApiLimits, max_body_bytes=max_body_bytes, requests_per_minute=requests_per_minute,
+        max_inflight_requests=max_inflight_requests,
     )
 
     @app.exception_handler(RequestValidationError)

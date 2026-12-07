@@ -99,6 +99,8 @@ class TripStore:
         db = sqlite3.connect(self.path, timeout=2)
         try:
             db.row_factory = sqlite3.Row
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+            db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA secure_delete=ON")
             db.execute("BEGIN IMMEDIATE")
             yield db
