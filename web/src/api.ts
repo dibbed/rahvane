@@ -84,7 +84,7 @@ export async function fetchRoutes(
 }
 
 
-export type Place = { name: string; kind: "point" | "road"; point: Point };
+export type Place = { name: string; kind: "point" | "road" | "address"; point: Point };
 
 export async function fetchPlaces(query: string, token: string, signal: AbortSignal, near: Point | null = null): Promise<Place[]> {
   const response = await fetch("/v1/places/search", {
@@ -97,7 +97,7 @@ export async function fetchPlaces(query: string, token: string, signal: AbortSig
   const data = await response.json();
   if (data?.source !== "openstreetmap" || !Array.isArray(data.places) || data.places.length > 8 ||
       !data.places.every((p: Place) => p && typeof p.name === "string" && p.name.length > 0 &&
-        p.name.length <= 200 && (p.kind === "point" || p.kind === "road") &&
+        p.name.length <= 200 && (p.kind === "point" || p.kind === "road" || p.kind === "address") &&
         p.point && validCoordinate([p.point.lon, p.point.lat]))) {
     throw new RouteError(502);
   }

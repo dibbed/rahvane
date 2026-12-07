@@ -177,3 +177,35 @@ def test_authenticated_place_snapshot(tmp_path):
                     assert snapshot["places"][0]["aliases"] == PLACES[0]["aliases"]
 
     asyncio.run(run())
+
+
+def test_builder_imports_only_explicit_numeric_addresses(tmp_path):
+    from scripts.build_places import build_index
+
+    points = tmp_path / "points.geojson"
+    roads = tmp_path / "roads.geojson"
+    addresses = tmp_path / "addresses.geojson"
+    for path in (points, roads):
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+    rows = [
+        {"addr:street": "خیابان ۱", "addr:housenumber": "۱۲"},
+        {"addr:street": "خیابان ۱", "addr:housenumber": "۱"},
+        {"addr:street": "خیابان ۱", "addr:housenumber": "۱۲/۱"},
+        {"addr:street": "خیابان ۱", "addr:housenumber": "12A"},
+        {"addr:housenumber": "۱۲"},
+    ]
+    addresses.write_text(json.dumps({
+        "type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": props,
+             "geometry": {"type": "Point", "coordinates": [54.43 + i / 1000, 36.84]}}
+            for i, props in enumerate(rows)
+        ],
+    }), encoding="utf-8")
+    places = build_index(points, roads, addresses=addresses)
+    assert len(places) == 3
+    assert {place.kind for place in places} == {"address"}
+    index = PlaceIndex([place.model_dump() for place in places])
+    assert [p.name for p in index.search("خيابان ١ پلاک ١")] == ["خیابان ۱ پلاک ۱"]
+    assert [p.name for p in index.search("خیابان ۱ ۱۲/۱")] == ["خیابان ۱ پلاک ۱۲/۱"]
+    assert not index.search("خیابان ۱ پلاک ۲")
+    assert not index.search("خیابان ۱")

@@ -30,3 +30,9 @@ The native Android planner uses this endpoint. See [Android setup](android.md) f
 ## Offline search on Android
 
 The authenticated GET /v1/places/index exports a validated, bounded snapshot of the configured local OSM name index, including aliases. The endpoint returns 503 when no downloadable index is available. The Android planner can explicitly download, replace or delete this snapshot in its private directory. Offline search uses the saved file even when the server address is unreachable and the token field is empty; it never falls back to a network request. Queries and reference points are not stored. The client preserves Persian digit and compound-number normalization and exact-name priority; Unicode casing outside Persian and ordinary English may differ from the server. The snapshot can be stale, holds at most 50,000 places and 16 MB of JSON, and does not provide complete address geocoding or offline route calculation. Retain OSM attribution and comply with data licensing when distributing extracts.
+
+## Explicit address points
+
+The optional build_places --addresses input accepts point GeoJSON with explicit addr:street and addr:housenumber tags. Only simple numeric and slash-separated numbers are indexed; search requires an exact normalized street-and-number label or alias. Address results identify recorded OSM points, not verified entrances. Updated clients recognize the address kind; older alpha clients may reject such results. The dated Gorgan extract has 51 numbered point features, 48 with a street tag, and 28 with numeric or slash-separated numbers. Coverage is sparse. Do not infer missing house numbers or treat this as comprehensive geocoding.
+
+To prepare the optional input, filter OSM nodes by addr:housenumber, export point GeoJSON with Osmium, then pass the file using --addresses to scripts.build_places. Only street, number and point are used for address entries; no contact metadata is exported in the index.

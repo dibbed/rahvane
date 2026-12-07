@@ -469,7 +469,11 @@ class MainActivity : ComponentActivity() {
                 }) { Text("جستجو") }
                 for (place in places) {
                     OutlinedButton(enabled = !busy, onClick = { choose(place.point) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(place.name + if (place.kind == "road") " (نقطه روی معبر)" else "")
+                                                Text(place.name + when (place.kind) {
+                            "road" -> " (نقطه روی معبر)"
+                            "address" -> " (پلاک ثبت‌شده؛ ورودی تأیید نشده)"
+                            else -> ""
+                        })
                     }
                 }
                 OutlinedTextField(origin, { origin = it; plan = null }, label = { Text("مبدا (عرض، طول)") },

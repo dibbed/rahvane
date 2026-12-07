@@ -45,6 +45,7 @@ internal class LocalPlaceIndex(private val entries: List<Pair<Place, List<String
             val score = aliases.mapNotNull { alias ->
                 when {
                     alias == name -> 0
+                    place.kind == "address" -> null
                     numbers.isNotEmpty() && !numberToken.findAll(alias).map { it.value }.toSet().containsAll(numbers) -> null
                     alias.startsWith(name) && !(name.last().isDigit() && alias.getOrNull(name.length)?.isDigit() == true) -> 1
                     words.all { it in alias } -> 2
@@ -72,7 +73,7 @@ internal fun parsePlaceIndex(text: String): LocalPlaceIndex {
         val name = row.get("name")
         val normalized = checkedName(name)
         val kind = row.get("kind")
-        require(kind == "road" || kind == "point")
+        require(kind in listOf("road", "point", "address"))
         val point = row.getJSONObject("point")
         val lat = point.get("lat")
         val lon = point.get("lon")

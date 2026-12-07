@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from rahvane.places import MAX_PLACES, Place, PlaceIndex, normalize_name
+from rahvane.places import MAX_PLACES, NUMBER_TOKEN, Place, PlaceIndex, normalize_name
 
 MAX_INPUT_BYTES = 64_000_000
 
@@ -20,10 +20,13 @@ def features(path: Path):
     return collection["features"]
 
 
-def build_index(points: Path, roads: Path) -> list[Place]:
+def build_index(points: Path, roads: Path, *, addresses: Path | None = None) -> list[Place]:
     rows = []
     seen = set()
-    for path, kind in ((points, "point"), (roads, "road")):
+    inputs = [(points, "point"), (roads, "road")]
+    if addresses is not None:
+        inputs.append((addresses, "address"))
+    for path, kind in inputs:
         for feature in features(path):
             props = feature.get("properties") or {}
             geometry = feature.get("geometry") or {}
@@ -34,6 +37,16 @@ def build_index(points: Path, roads: Path) -> list[Place]:
                 name.strip() for name in names
                 if isinstance(name, str) and 0 < len(name.strip()) <= 200 and normalize_name(name)
             ))
+            if kind == "address":
+                street, number = props.get("addr:street"), props.get("addr:housenumber")
+                if not isinstance(street, str) or not isinstance(number, str):
+                    continue
+                street, number = street.strip(), number.strip()
+                if not normalize_name(street) or not NUMBER_TOKEN.fullmatch(normalize_name(number)):
+                    continue
+                names = [f"{street} پلاک {number}", f"{street} {number}"]
+                if any(len(name) > 200 for name in names):
+                    continue
             if not names:
                 continue
             coordinates = geometry.get("coordinates")
@@ -66,9 +79,10 @@ def main():
     parser = argparse.ArgumentParser(description="Build a local OSM name index")
     parser.add_argument("--points", type=Path, required=True)
     parser.add_argument("--roads", type=Path, required=True)
+    parser.add_argument("--addresses", type=Path, help="Optional explicitly tagged address points")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    rows = build_index(args.points, args.roads)
+    rows = build_index(args.points, args.roads, addresses=args.addresses)
     payload = [row.model_dump(mode="json") for row in rows]
     PlaceIndex(payload)
     args.output.parent.mkdir(parents=True, exist_ok=True)
