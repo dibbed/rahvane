@@ -110,7 +110,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 curl --silent --fail --max-time 3 http://127.0.0.1:18002/status >/dev/null
-RAHVANE_ACCESS_TOKEN=android-ci VALHALLA_URL=http://127.0.0.1:18002 RAHVANE_PLACES_PATH="$work/places.json" RAHVANE_ROADS_PATH="$work/roads.geojson" .venv/bin/python -m uvicorn rahvane.api:app --host 127.0.0.1 --port 8000 --no-access-log > "$work/api.log" 2>&1 &
+RAHVANE_ACCESS_TOKEN=android-ci RAHVANE_ENABLE_MAP_MATCHING=1 VALHALLA_URL=http://127.0.0.1:18002 RAHVANE_PLACES_PATH="$work/places.json" RAHVANE_ROADS_PATH="$work/roads.geojson" .venv/bin/python -m uvicorn rahvane.api:app --host 127.0.0.1 --port 8000 --no-access-log > "$work/api.log" 2>&1 &
 api=$!
 for i in $(seq 1 30); do
   if curl --silent --fail --max-time 1 http://127.0.0.1:8000/health >/dev/null; then break; fi
@@ -119,6 +119,7 @@ for i in $(seq 1 30); do
 done
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/health
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/ready
+RAHVANE_ACCESS_TOKEN=android-ci uv run python -m scripts.check_map_matching --url http://127.0.0.1:8000 --origin 43.738293 7.424532 --destination 43.731715 7.414668 --expected uncertain
 gps_args=()
 if [[ "${RAHVANE_GPS_PREVIEW:-off}" == on ]]; then
   # The preview probes foreground lifecycle only on the disposable hosted emulator.

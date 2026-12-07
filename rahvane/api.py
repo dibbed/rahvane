@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from rahvane.evaluation import Observation
 from rahvane.limits import ApiLimits
+from rahvane.map_matching import MatchRequest, MatchResult, match_trace
 from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
@@ -85,7 +86,8 @@ def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
     max_body_bytes: int = 16_384, requests_per_minute: int = 120,
-    roads_path: str | None = None, guidance_country: str | None = None
+    roads_path: str | None = None, guidance_country: str | None = None,
+    enable_map_matching: bool = False
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -148,6 +150,16 @@ def create_app(
         if not result.routes:
             raise HTTPException(503, detail=result.model_dump(mode="json"))
         return result
+
+    @app.post("/v1/match", response_model=MatchResult, dependencies=[Depends(authorize)])
+    async def match(body: MatchRequest, request: Request):
+        if not enable_map_matching or not valhalla_url:
+            raise HTTPException(503, "Map matching is not enabled")
+        try:
+            async with asyncio.timeout(5), request.app.state.router.slots:
+                return await match_trace(request.app.state.valhalla_client, valhalla_url, body)
+        except (TimeoutError, httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "Map matching unavailable") from exc
 
     @app.post("/v1/places/search", response_model=PlaceResult, dependencies=[Depends(authorize)])
     async def search_places(body: PlaceQuery, request: Request):
@@ -217,4 +229,5 @@ app = create_app(
     trips_path=os.getenv("RAHVANE_TRIPS_PATH"),
     roads_path=os.getenv("RAHVANE_ROADS_PATH"),
     guidance_country=os.getenv("RAHVANE_GUIDANCE_COUNTRY") or None,
+    enable_map_matching=os.getenv("RAHVANE_ENABLE_MAP_MATCHING") == "1",
 )
