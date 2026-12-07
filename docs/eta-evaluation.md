@@ -38,7 +38,7 @@ The command writes aggregate results to stdout without trip identifiers. It make
 
 ## Limits
 
-Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, uncertainty interval, route-choice experiment or significance test yet. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
+Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; prediction intervals are not implemented. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
 
 The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
 
@@ -73,3 +73,8 @@ excluded one crossing. With a temporary gate of two training trips it returned
 a +45 s correction, with holdout MAE 45 s unadjusted and 5 s adjusted. With
 the default gate of 20 it omitted the adjustment. This is a contrived smoke
 test of arithmetic and time splitting, not evidence of improved ETA.
+
+
+## Paired uncertainty
+
+To estimate the holdout mean absolute-error gain, explicitly pass `--bootstrap-samples 1000`. The gain is baseline absolute error minus corrected absolute error on each of the same trips. Positive values favour the correction; negative values indicate deterioration. A deterministic percentile bootstrap resamples these paired differences and reports an approximate 95% interval, conditional on the fitted correction and independent, representative trips. The interval is omitted when fewer than 20 holdout trips are present, calibration is unavailable, or sampling is disabled. The minimum count is a guardrail, not proof of adequacy. Repeated users, correlated trips, training uncertainty and geographic shifts require a different design; this does not establish a causal or generalizable improvement. No live ETA or provider weight is changed. Inputs are capped at 16 MB and 10,000 observations, and sampling at 2,000 replicates.
