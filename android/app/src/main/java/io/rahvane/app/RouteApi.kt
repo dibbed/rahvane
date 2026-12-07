@@ -119,9 +119,11 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
 
     fun roads(): RoadMap = parseRoadMap(request("/v1/map/roads").toString())
 
-    fun search(query: String): List<Place> {
+    fun search(query: String, near: Coordinate? = null): List<Place> {
         require(query.trim().length in 2..120)
-        val result = request("/v1/places/search", JSONObject().put("query", query.trim()).put("limit", 8))
+        val body = JSONObject().put("query", query.trim()).put("limit", 8)
+        near?.let { body.put("near", it.json()) }
+        val result = request("/v1/places/search", body)
         require(result.getString("source") == "openstreetmap")
         val rows = result.getJSONArray("places")
         require(rows.length() <= 8)
