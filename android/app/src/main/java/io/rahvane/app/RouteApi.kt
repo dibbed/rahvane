@@ -86,7 +86,7 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
     private val base = validateOrigin(origin, debug)
     init { require(token.isNotBlank() && token.length <= 512 && token.none { it.isISOControl() }) }
 
-    private fun request(path: String, payload: JSONObject? = null): JSONObject {
+    private fun requestText(path: String, payload: JSONObject? = null, limit: Int = 8_000_000): String {
         val conn = URI(base + path).toURL().openConnection() as HttpURLConnection
         try {
             conn.requestMethod = if (payload == null) "GET" else "POST"
@@ -104,11 +104,16 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
             }
             val status = conn.responseCode
             if (status != 200) throw ApiFailure(status)
-            return JSONObject(boundedRead(conn.inputStream))
+            return boundedRead(conn.inputStream, limit)
         } finally {
             conn.disconnect()
         }
     }
+
+    private fun request(path: String, payload: JSONObject? = null): JSONObject =
+        JSONObject(requestText(path, payload))
+
+    internal fun downloadPlaceIndex(): String = requestText("/v1/places/index", limit = MAX_PLACE_BYTES)
 
     fun plan(origin: Coordinate, destination: Coordinate, penalty: Int): Plan {
         require(origin != destination && penalty in 0..300)

@@ -156,6 +156,13 @@ def create_app(
             raise HTTPException(503, "Place index is not configured")
         return PlaceResult(places=index.search(body.query, body.limit, near=body.near))
 
+    @app.get("/v1/places/index", dependencies=[Depends(authorize)])
+    async def place_snapshot(request: Request):
+        index = request.app.state.places
+        if index is None or index.snapshot is None:
+            raise HTTPException(503, "Offline place index is not available")
+        return Response(index.snapshot, media_type="application/json")
+
     @app.get("/v1/map/roads", dependencies=[Depends(authorize)])
     async def map_roads(request: Request):
         if request.app.state.roads is None:

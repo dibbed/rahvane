@@ -291,6 +291,8 @@ class MainActivity : ComponentActivity() {
         var targetOrigin by remember { mutableStateOf(true) }
         var query by remember { mutableStateOf("") }
         var preferNearby by remember { mutableStateOf(false) }
+        var offlineSearch by remember { mutableStateOf(false) }
+        val placeCache = remember { PlaceCache(filesDir) }
         var places by remember { mutableStateOf(emptyList<Place>()) }
         var plan by remember { mutableStateOf<Plan?>(null) }
         var roadData by remember { mutableStateOf<RoadMap?>(null) }
@@ -419,6 +421,27 @@ class MainActivity : ComponentActivity() {
                     FilterChip(selected = targetOrigin, onClick = { targetOrigin = true }, label = { Text("انتخاب مبدا") }, enabled = !busy)
                     FilterChip(selected = !targetOrigin, onClick = { targetOrigin = false }, label = { Text("انتخاب مقصد") }, enabled = !busy)
                 }
+                OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = {
+                    val address = base
+                    val secret = token
+                    launchRequest({ placeCache.save(RouteApi(address, secret, BuildConfig.DEBUG).downloadPlaceIndex()) }) {
+                        places = emptyList()
+                        offlineSearch = true
+                        message = "فهرست مکان‌ها برای جستجوی آفلاین ذخیره شد."
+                    }
+                }) { Text("دریافت فهرست مکان‌های آفلاین") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    launchRequest({ placeCache.delete() }, local = true) {
+                        places = emptyList()
+                        message = "فهرست مکان‌های آفلاین حذف شد."
+                    }
+                }) { Text("حذف فهرست مکان‌های آفلاین") }
+                Row {
+                    Checkbox(checked = offlineSearch, enabled = !busy,
+                        onCheckedChange = { offlineSearch = it; places = emptyList(); message = "" },
+                        modifier = Modifier.testTag("offline-search"))
+                    Text("جستجو در فهرست ذخیره‌شده؛ احتمال قدیمی بودن", modifier = Modifier.weight(1f))
+                }
                 OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("query"))
                 Row {
@@ -427,15 +450,21 @@ class MainActivity : ComponentActivity() {
                         onCheckedChange = { preferNearby = it; places = emptyList() })
                     Text("مرتب‌سازی بر اساس نزدیکی به مبدا", modifier = Modifier.weight(1f))
                 }
-                Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
+                Button(enabled = !busy && query.trim().length >= 2 && (offlineSearch || token.isNotBlank()), onClick = {
                     val q = query
                     val address = base
                     val secret = token
                     val near = if (preferNearby) parseCoordinate(origin) else null
-                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q, near) }) {
+                    val local = offlineSearch
+                    launchRequest({
+                        if (local) placeCache.read()?.search(q.trim(), near)
+                        else RouteApi(address, secret, BuildConfig.DEBUG).search(q, near)
+                    }, local = local) { result ->
                         @Suppress("UNCHECKED_CAST")
-                        places = it as List<Place>
-                        if (places.isEmpty()) message = "مکانی پیدا نشد."
+                        val found = result as List<Place>?
+                        places = found.orEmpty()
+                        if (found == null) message = "فهرست مکان‌های آفلاین موجود نیست."
+                        else if (places.isEmpty()) message = "مکانی پیدا نشد."
                     }
                 }) { Text("جستجو") }
                 for (place in places) {

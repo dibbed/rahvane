@@ -59,3 +59,7 @@ The manually dispatched Android workflow accepts a separate GPS preview
 input. It grants permission and checks start, pause and no automatic restart
 on the hosted emulator. The ordinary CI build still checks that the control
 is absent by default. This is a lifecycle test, not a physical GPS test.
+
+### Saved place search
+
+Download the local name index explicitly, then select the saved-index search option. The cache can be deleted without an API token. Search works with an unreachable backend and no token, but new route requests still require the routing backend. Saved names and coordinates are map data, not a history of user searches or trips. See [local place search](places.md) for size and coverage limits.

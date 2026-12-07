@@ -26,6 +26,10 @@ class PlannerTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("نقشه در حافظه خصوصی برنامه ذخیره شد.").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText("دریافت فهرست مکان‌های آفلاین").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("فهرست مکان‌ها برای جستجوی آفلاین ذخیره شد.").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("")
         rule.onNodeWithTag("server").performScrollTo().performTextReplacement("http://127.0.0.1:1")
         rule.onNodeWithText("نمایش نقشه ذخیره‌شده").performScrollTo().performClick()
@@ -40,6 +44,21 @@ class PlannerTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("نقشه ذخیره‌شده‌ای وجود ندارد.").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("offline-search").performScrollTo().assertIsOn()
+        rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
+        rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("موناکو", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("حذف فهرست مکان‌های آفلاین").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("فهرست مکان‌های آفلاین حذف شد.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("فهرست مکان‌های آفلاین موجود نیست.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("offline-search").performScrollTo().performClick().assertIsOff()
         rule.onNodeWithTag("server").performScrollTo().performTextReplacement("http://10.0.2.2:8000")
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("android-ci")
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
