@@ -21,9 +21,17 @@ case "$region" in
 esac
 pbf="$work/$region.osm.pbf"
 source_pbf="$pbf"
-if [[ "$region" == gorgan ]]; then source_pbf="$work/iran.osm.pbf"; fi
-curl --fail --location --connect-timeout 10 --max-time 120 --retry 2 --retry-connrefused \
-  --retry-max-time 180 --output "$source_pbf" "$source_url"
+download_timeout=120
+retry_window=180
+if [[ "$region" == gorgan ]]; then
+  source_pbf="$work/iran.osm.pbf"
+  # The pinned 220 MiB Iran extract can take nearly four minutes at 1 MiB/s.
+  download_timeout=360
+  retry_window=390
+fi
+curl --fail --location --connect-timeout 10 --max-time "$download_timeout" \
+  --speed-limit 32768 --speed-time 45 --retry 2 --retry-connrefused \
+  --retry-max-time "$retry_window" --output "$source_pbf" "$source_url"
 echo "$source_sha  $source_pbf" | sha256sum -c -
 if [[ "$region" == gorgan ]]; then
   osmium extract --bbox 54.32,36.75,54.55,36.93 --strategy smart \
