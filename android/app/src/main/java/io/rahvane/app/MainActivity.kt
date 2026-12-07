@@ -319,10 +319,12 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Planner() {
+        var useOffline by remember { mutableStateOf(BuildConfig.OFFLINE_ROUTING) }
+        val offlinePlanner = remember { OfflinePlanner(this) }
         var base by remember { mutableStateOf(if (BuildConfig.DEBUG) "http://10.0.2.2:8000" else "") }
         var token by remember { mutableStateOf("") }
-        var origin by remember { mutableStateOf(if (BuildConfig.DEBUG) "36.84000, 54.43000" else "") }
-        var destination by remember { mutableStateOf(if (BuildConfig.DEBUG) "36.85000, 54.44000" else "") }
+        var origin by remember { mutableStateOf(if (BuildConfig.DEBUG || BuildConfig.OFFLINE_ROUTING) "36.84000, 54.43000" else "") }
+        var destination by remember { mutableStateOf(if (BuildConfig.DEBUG || BuildConfig.OFFLINE_ROUTING) "36.85000, 54.44000" else "") }
         var originName by remember { mutableStateOf("") }
         var destinationName by remember { mutableStateOf("") }
         var settingsOpen by remember { mutableStateOf(false) }
@@ -340,7 +342,7 @@ class MainActivity : ComponentActivity() {
         val roadCache = remember { RoadCache(filesDir) }
         var showingOfflineMap by remember { mutableStateOf(false) }
         var selected by remember { mutableIntStateOf(0) }
-        var busy by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(BuildConfig.OFFLINE_ROUTING) }
         var message by remember { mutableStateOf("") }
         var messageIsError by remember { mutableStateOf(false) }
         var penalty by remember { mutableIntStateOf(0) }
@@ -441,7 +443,8 @@ class MainActivity : ComponentActivity() {
                     throw cancelled
                 } catch (error: Exception) {
                     messageIsError = true
-                    message = if (local) "عملیات فایل نقشه ناموفق بود." else when ((error as? ApiFailure)?.status) {
+                    message = if (local && useOffline) "مسیر یا داده آفلاین در دسترس نیست؛ محدوده نقشه را بررسی کنید."
+                    else if (local) "عملیات فایل نقشه ناموفق بود." else when ((error as? ApiFailure)?.status) {
                         401 -> "توکن دسترسی معتبر نیست."
                         429 -> "تعداد درخواست‌ها بیش از حد مجاز است."
                         503 -> "سرویس یا مسیر در دسترس نیست."
@@ -450,6 +453,22 @@ class MainActivity : ComponentActivity() {
                 } finally { busy = false }
             }
         }
+        LaunchedEffect(useOffline) {
+            if (useOffline) {
+                busy = true
+                try {
+                    roadData = withContext(Dispatchers.IO) { offlinePlanner.roads() }
+                    showingOfflineMap = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    messageIsError = true
+                    message = "بسته نقشه آفلاین قابل استفاده نیست."
+                    roadData = null
+                } finally { busy = false }
+            }
+        }
+
         fun requestPlan() {
             val a = parseCoordinate(origin)
             val b = parseCoordinate(destination)
@@ -457,13 +476,24 @@ class MainActivity : ComponentActivity() {
             val secret = token
             val cost = penalty
             plan = null
-            if (secret.isBlank() || address.isBlank()) {
+            if (a == null || b == null || a == b) {
+                messageIsError = true
+                message = "مبدا و مقصد معتبر و متفاوت انتخاب کنید."
+            } else if (useOffline) {
+                if (!inOfflineRegion(a) || !inOfflineRegion(b)) {
+                    messageIsError = true
+                    message = "نقطه خارج از محدوده آزمایشی گرگان است."
+                } else launchRequest({
+                    offlinePlanner.plan(a, b)
+                }, local = true) {
+                    plan = it as Plan
+                    selected = 0
+                    searchOpen = false
+                }
+            } else if (secret.isBlank() || address.isBlank()) {
                 settingsOpen = true
                 messageIsError = true
                 message = "برای محاسبه مسیر، اتصال سرور را در تنظیمات وارد کنید."
-            } else if (a == null || b == null || a == b) {
-                messageIsError = true
-                message = "مبدا و مقصد معتبر و متفاوت انتخاب کنید."
             } else launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) }) {
                 val result = it as Plan
                 plan = result
@@ -479,7 +509,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.weight(1f)) {
                         Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary)
-                        Text("برنامه‌ریز مسیر • نسخه آزمایشی", style = MaterialTheme.typography.labelMedium,
+                        Text(if (useOffline) "گرگان آفلاین • نقشه ۱۴ آذر ۱۴۰۵" else "برنامه‌ریز مسیر • نسخه آزمایشی", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(enabled = !busy, onClick = {
@@ -519,6 +549,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(if (mapPicking) (if (targetOrigin) "مبدا را روی نقشه لمس کنید" else "مقصد را روی نقشه لمس کنید")
                                 else if (roadData == null) "نقشه پایه هنوز دریافت نشده است."
+                                else if (useOffline) "نقشه آفلاین گرگان"
                                 else if (showingOfflineMap) "نقشه ذخیره‌شده؛ احتمال قدیمی بودن" else "معابر نقشه محلی",
                                 modifier = Modifier.padding(8.dp).testTag("roads-status"),
                                 style = MaterialTheme.typography.labelMedium)
@@ -536,6 +567,25 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (settingsOpen) {
+                                    if (BuildConfig.OFFLINE_ROUTING) {
+                                        SectionHeading("موتور مسیریابی", "بسته ثابت گرگان؛ ترافیک زنده ندارد.")
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(checked = useOffline, enabled = !busy, modifier = Modifier.testTag("offline-routing"),
+                                                onCheckedChange = {
+                                                    useOffline = it
+                                                    plan = null
+                                                    roadData = null
+                                                    places = emptyList()
+                                                    showingOfflineMap = false
+                                                    message = ""
+                                                    penalty = 0
+                                                })
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("مسیریابی روی گوشی")
+                                        }
+                                        Text("© OpenStreetMap contributors · ODbL 1.0", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (!useOffline) {
                                     SectionHeading("اتصال و داده‌های محلی", "توکن فقط در همین نشست نگهداری می‌شود.")
                                     OutlinedTextField(base, { base = it; plan = null; places = emptyList(); roadData = null; showingOfflineMap = false; message = "" }, label = { Text("آدرس سرور") },
                                         singleLine = true, enabled = !busy, textStyle = coordinateStyle, modifier = Modifier.fillMaxWidth().testTag("server"))
@@ -593,7 +643,12 @@ class MainActivity : ComponentActivity() {
                                             message = "فهرست مکان‌های آفلاین حذف شد."
                                         }
                                     }) { Text("حذف فهرست مکان‌های آفلاین") }
+                                    } else {
+                                        Text("نقشه و مکان‌های گرگان در بسته نصب قرار دارند. برای محاسبه مسیر به سرور یا توکن نیاز نیست.")
+                                    }
                                 } else {
+                                    if (useOffline) Text("پوشش آزمایشی گرگان؛ مبدا و مقصد باید داخل محدوده باشند.",
+                                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("offline-coverage"))
                                     SectionHeading("مسیر شما", "مبدا و مقصد را وارد یا روی نقشه انتخاب کنید.")
                                     OutlinedTextField(origin, { locationRequest?.cancel(); locationRequest = null; gpsStatus = ""; origin = it; originName = ""; plan = null; places = emptyList(); message = "" }, label = { Text("مبدا (عرض، طول)") },
                                         supportingText = if (originName.isNotBlank()) ({ Text(originName) }) else null,
@@ -634,7 +689,7 @@ class MainActivity : ComponentActivity() {
                                             enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("pick-map"),
                                             onClick = { mapPicking = !mapPicking },
                                         ) { Text(if (mapPicking) "لغو انتخاب روی نقشه" else "انتخاب روی نقشه") }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (!useOffline) Row(verticalAlignment = Alignment.CenterVertically) {
                                             Checkbox(checked = offlineSearch, enabled = !busy,
                                                 onCheckedChange = { offlineSearch = it; places = emptyList(); message = "" },
                                                 modifier = Modifier.testTag("offline-search"))
@@ -648,14 +703,15 @@ class MainActivity : ComponentActivity() {
                                                 onCheckedChange = { preferNearby = it; places = emptyList() })
                                             Text("مرتب‌سازی بر اساس نزدیکی به مبدا", modifier = Modifier.weight(1f))
                                         }
-                                        Button(enabled = !busy && query.trim().length >= 2 && (offlineSearch || token.isNotBlank()), onClick = {
+                                        Button(enabled = !busy && query.trim().length >= 2 && (useOffline || offlineSearch || token.isNotBlank()), onClick = {
                                             val q = query
                                             val address = base
                                             val secret = token
                                             val near = if (preferNearby) parseCoordinate(origin) else null
-                                            val local = offlineSearch
+                                            val local = offlineSearch || useOffline
                                             launchRequest({
-                                                if (local) placeCache.read()?.search(q.trim(), near)
+                                                if (useOffline) offlinePlanner.search(q.trim(), near)
+                                                else if (local) placeCache.read()?.search(q.trim(), near)
                                                 else RouteApi(address, secret, BuildConfig.DEBUG).search(q, near)
                                             }, local = local) { result ->
                                                 @Suppress("UNCHECKED_CAST")
@@ -675,11 +731,14 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
+                                    if (!useOffline) {
                                     SectionHeading("ترجیح مسیر")
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilterChip(selected = penalty == 0, onClick = { penalty = 0; plan = null }, label = { Text("کمترین زمان") }, enabled = !busy)
                                         FilterChip(selected = penalty == 60, onClick = { penalty = 60; plan = null }, label = { Text("زمان و فاصله") }, enabled = !busy)
                                     }
+                                    } else Text("مسیر آفلاین پیشنهادی موتور؛ بدون مقایسه چند مسیر یا ترافیک زنده.",
+                                        style = MaterialTheme.typography.bodySmall)
                                     plan?.let { result ->
                                         HorizontalDivider()
                                         Box(Modifier.bringIntoViewRequester(resultsFocus)) {
@@ -751,7 +810,7 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                                             .heightIn(min = 48.dp).testTag("plan-route"),
                                         onClick = ::requestPlan,
-                                    ) { Text(if (busy) "در حال دریافت اطلاعات…" else if (plan != null) "محاسبه دوباره" else "مقایسه مسیرها") }
+                                    ) { Text(if (busy) "در حال دریافت اطلاعات…" else if (plan != null) "محاسبه دوباره" else if (useOffline) "مسیریابی آفلاین" else "مقایسه مسیرها") }
                                 }
                             }
                         }

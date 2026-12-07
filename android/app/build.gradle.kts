@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val offlineFixture = providers.environmentVariable("RAHVANE_OFFLINE_FIXTURE").orNull
+val offlinePack = providers.environmentVariable("RAHVANE_OFFLINE_APP_PACK").orNull
 
 android {
     listOf("test", "androidTest").forEach { testSourceSet ->
@@ -15,15 +16,23 @@ android {
             assets.srcDir(offlineFixture)
         }
     }
+    sourceSets.named("main") {
+        java.srcDir(if (offlinePack != null) "src/offlineApp/java" else "src/serverApp/java")
+        if (offlinePack != null) assets.srcDir(offlinePack)
+    }
+    if (offlinePack != null) sourceSets.named("androidTest") {
+        java.srcDir("src/offlineAppTest/java")
+    }
     namespace = "io.rahvane.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.rahvane.app"
+        applicationId = if (offlinePack != null) "io.rahvane.app.offline" else "io.rahvane.app"
         minSdk = 30
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = if (offlinePack != null) "0.1.0-gorgan-offline" else "0.1.0"
+        buildConfigField("boolean", "OFFLINE_ROUTING", (offlinePack != null).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -55,6 +64,12 @@ kotlin {
     jvmToolchain(17)
 }
 dependencies {
+    if (offlinePack != null) {
+        implementation("io.github.rallista:valhalla-mobile:0.6.1")
+        implementation("io.github.rallista:valhalla-models:0.5.0")
+        implementation("io.github.rallista:valhalla-models-config:0.5.0")
+        implementation("com.squareup.moshi:moshi-kotlin:1.15.1")
+    }
     if (offlineFixture != null) {
         androidTestImplementation("io.github.rallista:valhalla-mobile:0.6.1")
         androidTestImplementation("io.github.rallista:valhalla-models:0.5.0")

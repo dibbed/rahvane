@@ -24,6 +24,9 @@ on:
       - '.github/workflows/android-live.yml'
   workflow_call:
     inputs:
+      offline_app:
+        type: boolean
+        default: false
       gps_preview:
         type: boolean
         default: false
@@ -35,6 +38,10 @@ on:
         default: monaco
   workflow_dispatch:
     inputs:
+      offline_app:
+        description: Build and verify the offline Gorgan app
+        type: boolean
+        default: false
       gps_preview:
         description: Test the opt-in debug-only foreground GPS controls
         type: boolean
@@ -79,7 +86,7 @@ jobs:
         env:
           RAHVANE_GPS_PREVIEW: ${{ inputs.gps_preview && 'on' || 'off' }}
           RAHVANE_OFFLINE_REGION: ${{ inputs.offline_region || 'monaco' }}
-          RAHVANE_ANDROID_MODE: ${{ inputs.offline_probe && 'offline' || 'live' }}
+          RAHVANE_ANDROID_MODE: ${{ inputs.offline_app && 'offline-app' || inputs.offline_probe && 'offline' || 'live' }}
         with:
           api-level: 35
           arch: x86_64
@@ -90,11 +97,19 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: android-${{ inputs.offline_probe && inputs.offline_region || 'live' }}-test-reports
+          name: android-${{ inputs.offline_app && 'offline-app' || inputs.offline_probe && inputs.offline_region || 'live' }}-test-reports
           path: |
             android/app/build/reports/androidTests/connected/
             android/app/build/outputs/androidTest-results/connected/
             data/android-ci/*.log
+            data/cloud-ci/reports/offline-app-*.json
             android/app/build/outputs/connected_android_test_additional_output/
           retention-days: 7
           if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && inputs.offline_app
+        with:
+          name: rahvane-gorgan-offline-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error

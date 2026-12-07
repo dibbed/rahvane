@@ -2,6 +2,9 @@
 # Run only in a disposable Linux CI runner with JDK, SDK, emulator, uv and Osmium.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline-app ]]; then
+  exec bash scripts/android_offline_app_ci.sh
+fi
 mkdir -p data/android-ci
 work="$PWD/data/android-ci"
 region=monaco

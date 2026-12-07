@@ -89,7 +89,11 @@ internal fun RouteOption(
                 Text(formatEta(route.duration), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
                 Text(formatDistance(route.distance), style = MaterialTheme.typography.bodyMedium)
-                Text(if (route.provider == "valhalla") "موتور مستقل Valhalla" else route.provider,
+                Text(when (route.provider) {
+                    "valhalla" -> "موتور مستقل Valhalla"
+                    "valhalla_offline" -> "محاسبه روی گوشی · Valhalla"
+                    else -> route.provider
+                },
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }

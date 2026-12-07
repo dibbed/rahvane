@@ -1,0 +1,38 @@
+import hashlib
+import json
+
+import pytest
+
+from scripts.pack_offline_app import pack
+
+
+def test_pack_removes_network_graph_paths_and_hashes_assets(tmp_path):
+    work = tmp_path / "input"
+    tiles = work / "tiles" / "0"
+    tiles.mkdir(parents=True)
+    (tiles / "001.gph").write_bytes(b"fixture")
+    (work / "valhalla.json").write_text(json.dumps({
+        "mjolnir": {"tile_dir": "/local", "tile_url": "https://example.test/tiles",
+                    "traffic_extract": "/tmp/traffic", "admin": "/tmp/admin"}
+    }))
+    (work / "roads.geojson").write_text("{}")
+    (work / "places.json").write_text("{}")
+    destination = tmp_path / "assets"
+    manifest = pack(work, destination)
+    assert manifest["region"] == "gorgan-261205"
+    assert manifest["files"]["tiles/0/001.gph"]["sha256"] == hashlib.sha256(b"fixture").hexdigest()
+    config = json.loads((destination / "gorgan" / "config.json").read_text())
+    assert config["mjolnir"] == {"tile_dir": "tiles"}
+    assert (destination / "gorgan" / "NOTICE.txt").is_file()
+    with pytest.raises(ValueError):
+        pack(work, destination)
+
+
+def test_pack_rejects_unexpected_graph_file(tmp_path):
+    work = tmp_path / "input"
+    tiles = work / "tiles"
+    tiles.mkdir(parents=True)
+    (tiles / "unexpected.json").write_text("{}")
+    with pytest.raises(ValueError):
+        pack(work, tmp_path / "assets")
+    assert not (tmp_path / "assets").exists()

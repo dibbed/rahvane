@@ -1,7 +1,7 @@
 name: Cloud integration
 on:
   push:
-    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails, feature/android-map-visibility]
+    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails, feature/android-map-visibility, feature/offline-gorgan-app]
   pull_request:
     branches: [main, development]
     paths:
@@ -72,3 +72,7 @@ jobs:
     with:
       offline_probe: true
       offline_region: ${{ matrix.region }}
+  offline-app:
+    uses: ./.github/workflows/android-live.yml
+    with:
+      offline_app: true

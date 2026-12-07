@@ -1,8 +1,7 @@
 # Offline graph feasibility
 
 This test isolates the **Linux Valhalla engine**, not the Rahvane Android app.
-The app can display locally saved road linework; it cannot yet calculate a
-route without reaching its backend. Locally bundled routing tiles are separate
+The original server-backed app can display locally saved road linework but requires its backend. A separate experimental build now includes a fixed Gorgan pack; see below. Locally bundled routing tiles are separate
 from the Android map cache.
 
 ## Reproduce the offline engine check
@@ -39,17 +38,15 @@ and profile validation. Before enabling offline routing in Rahvane, verify an
 Android emulator route with networking disabled, reject points outside the
 packaged region, measure app/graph size and cold start, and review native
 dependencies, route equivalence and OpenStreetMap attribution and [ODbL
-requirements](https://www.openstreetmap.org/copyright). No graph is bundled
-or redistributed here. No personal device is required for the prototype.
+requirements](https://www.openstreetmap.org/copyright). The original feasibility probe bundles graph data only in the test APK. No personal device is required for the prototype.
 
 ## Android CI fixtures
 
 Dispatch Android live integration with the offline probe enabled. Select
 Monaco for the small smoke test or Gorgan to fetch the pinned Geofabrik Iran
-extract and crop it on the runner before building the test graph. The
-Gorgan case is manual only; ordinary CI still uses Monaco. The workflow
+extract and crop it on the runner before building the test graph. Both regions run in Cloud integration. The workflow
 checks the source SHA-256, includes no location history, and does not upload
-the extract, tile data, or test APK. The ordinary app does not bundle tiles.
+the extract, tile data, or test APK. The server-backed app does not bundle tiles; the separately identified Gorgan preview is built by its own job.
 
 Both fixtures use public test coordinates, with two pairs inside the
 graph and one outside. The offline test also reopens the engine with an
@@ -69,3 +66,33 @@ or suitability for release.
 Logs report whether encoded geometry hashes match and the signed changes in
 kilometers and seconds (Android minus Linux). This reports disagreements
 rather than masking them or using two fixtures to set a release threshold.
+## Gorgan installable offline preview
+
+The opt-in build uses application ID `io.rahvane.app.offline` and starts in
+local mode with the fixed December 5, 2026 Gorgan fixture. The engine is
+native Valhalla mobile 0.6.1, previously qualified on an emulator. This is
+a bounded driving-route preview, not live navigation. Only one route is
+returned, without traffic, alternative ranking, voice instructions or
+route-adherence verification. The UI distinguishes local calculation from
+server mode, and local search uses the bundled named-place/address index.
+No token or external service is needed in local mode.
+
+`scripts/cloud_prepare.sh` builds the same map, country-qualified graph and
+place index used in cloud integration. `scripts/pack_offline_app.py` creates
+a bounded asset manifest and hashes every map/graph file. The APK embeds
+the pack; each native route call verifies tiles before copying them into
+private temporary storage, removes network tile options and cleans up.
+Coordinates outside the interior region or routes snapping endpoints
+more than 100 m away are rejected. The graph can still be incomplete
+near boundaries; the snapshot is not a current road or traffic database.
+
+The offline-app CI job disables network on its single hosted emulator,
+runs the application UI and local search without a server, checks
+out-of-area rejection, and inspects the APK for native ARM64 and x86_64
+libraries. The debug APK is uploaded only after the job passes; a normal
+build still uses the server-only adapter and does not include native tiles.
+Physical-device tests, release signing and full native dependency license
+and security review remain required before a public production release.
+The packaged map data are attributed to OpenStreetMap contributors under
+ODbL 1.0; the reproducible source snapshots and provenance are under
+[tests/fixtures/osm](../tests/fixtures/osm/README.md).
