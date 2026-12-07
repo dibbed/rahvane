@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
         var destination by remember { mutableStateOf("36.85000, 54.44000") }
         var targetOrigin by remember { mutableStateOf(true) }
         var query by remember { mutableStateOf("") }
+        var preferNearby by remember { mutableStateOf(false) }
         var places by remember { mutableStateOf(emptyList<Place>()) }
         var plan by remember { mutableStateOf<Plan?>(null) }
         var roadData by remember { mutableStateOf<RoadMap?>(null) }
@@ -309,11 +310,18 @@ class MainActivity : ComponentActivity() {
                 }
                 OutlinedTextField(query, { query = it.take(120); places = emptyList() }, label = { Text("جستجوی مکان") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("query"))
+                Row {
+                    Checkbox(checked = preferNearby && parseCoordinate(origin) != null,
+                        enabled = !busy && parseCoordinate(origin) != null,
+                        onCheckedChange = { preferNearby = it; places = emptyList() })
+                    Text("مرتب‌سازی بر اساس نزدیکی به مبدا", modifier = Modifier.weight(1f))
+                }
                 Button(enabled = !busy && query.trim().length >= 2 && token.isNotBlank(), onClick = {
                     val q = query
                     val address = base
                     val secret = token
-                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q) }) {
+                    val near = if (preferNearby) parseCoordinate(origin) else null
+                    launchRequest({ RouteApi(address, secret, BuildConfig.DEBUG).search(q, near) }) {
                         @Suppress("UNCHECKED_CAST")
                         places = it as List<Place>
                         if (places.isEmpty()) message = "مکانی پیدا نشد."
