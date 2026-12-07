@@ -3,6 +3,7 @@ set -euo pipefail
 
 tmp=$(mktemp -d)
 container=
+fixture_token=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 cleanup() {
   if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi
   rm -rf "$tmp"
@@ -16,7 +17,7 @@ chmod 644 "$tmp/roads.geojson"
 
 docker build --pull --tag rahvane-smoke .
 container=$(docker run --detach --publish 127.0.0.1::8000 \
-  --env RAHVANE_ACCESS_TOKEN=smoke-fixture-token \
+  --env "RAHVANE_ACCESS_TOKEN=$fixture_token" \
   --env RAHVANE_ROADS_PATH=/maps/roads.geojson \
   --mount "type=bind,source=$tmp/roads.geojson,target=/maps/roads.geojson,readonly" \
   rahvane-smoke)
@@ -32,12 +33,12 @@ done
 grep -Fxq '{"status":"ok"}' "$tmp/health"
 test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "$url/ready")" = 503
 test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "$url/v1/map/roads?smoke_access_marker")" = 401
-curl -fsS --max-time 3 -H 'Authorization: Bearer smoke-fixture-token' \
+curl -fsS --max-time 3 -H "Authorization: Bearer $fixture_token" \
   "$url/v1/map/roads?smoke_access_marker" > "$tmp/response"
 cmp "$tmp/roads.geojson" "$tmp/response"
 docker logs "$container" > "$tmp/log" 2>&1
 grep -q 'Application startup complete' "$tmp/log"
-if grep -Eq 'smoke_access_marker|smoke-fixture-token' "$tmp/log"; then
+if grep -Fq 'smoke_access_marker' "$tmp/log" || grep -Fq "$fixture_token" "$tmp/log"; then
   echo 'Request details unexpectedly appeared in container logs' >&2
   exit 1
 fi
