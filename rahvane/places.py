@@ -10,7 +10,8 @@ from rahvane.routing import Point
 
 MAX_PLACES = 50_000
 MAX_INDEX_BYTES = 16_000_000
-NUMBER_TOKEN = re.compile(r"\b\d+\b")
+NUMBER_TOKEN = re.compile(r"\b\d+(?:/\d+)*\b")
+NUMBER_SEPARATOR = re.compile(r"(?<=\d)\s*/\s*(?=\d)")
 TRANSLATION = str.maketrans(
     "يىك٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹\u200c\u200d",
     "ییک01234567890123456789  ",
@@ -19,6 +20,7 @@ TRANSLATION = str.maketrans(
 
 def normalize_name(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).translate(TRANSLATION).casefold()
+    value = NUMBER_SEPARATOR.sub("/", value)
     return " ".join(
         "".join(c for c in value if unicodedata.category(c) != "Mn" and c != "ـ").split()
     )
