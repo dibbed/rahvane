@@ -155,3 +155,17 @@ configured minimum if larger) are needed before the report marks the sample
 sufficient for experimental weighting. Raw MAE and optional paired bootstrap
 differences are diagnostics, not probabilities of trust; no ranking changes
 or provider accuracy claims follow from the flag.
+
+## Experimental paired ETA weights
+
+Pass `--compare-providers LEFT RIGHT --weighted-eta` to fit two weights
+using matched training MAE (optionally with the recent window). The
+left weight is (right MAE + 30) / (left MAE + right MAE + 60), clipped
+to 0.2 through 0.8; the right weight is its complement. The 30-second
+regularizer and clipping are fixed provisional settings, not measured
+optimal constants. No weights are fitted below the minimum paired
+training count. Compare the weighted prediction with the unweighted
+average on the identical matched holdout set. The optional paired
+bootstrap uses the same limitations as above. This combines estimates
+for a single independently verified driven route; it is not route
+fusion or evidence of better route choices. The live router is unchanged.

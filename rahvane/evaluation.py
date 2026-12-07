@@ -93,6 +93,14 @@ class ProviderReliability(BaseModel):
     paired_gain: PairedGain | None
 
 
+class WeightedEvaluation(BaseModel):
+    left_weight: float | None = None
+    right_weight: float | None = None
+    metrics: ErrorMetrics | None = None
+    mae_gain_vs_average_s: float | None = None
+    paired_gain_vs_average: PairedGain | None = None
+
+
 class ProviderComparison(BaseModel):
     left_provider: str
     right_provider: str
@@ -103,6 +111,7 @@ class ProviderComparison(BaseModel):
     left_baseline: ErrorMetrics | None
     right_baseline: ErrorMetrics | None
     reliability: ProviderReliability | None = None
+    weighted: WeightedEvaluation | None = None
     average_eta_baseline: ErrorMetrics | None
     lowest_eta_baseline: ErrorMetrics | None
     mae_gain_s: float | None
@@ -218,6 +227,33 @@ def compare_provider_holdouts(
     )
 
 
+def evaluate_weighted_eta(
+    evidence: ProviderReliability, left: list[Observation], right: list[Observation],
+    samples: int,
+) -> WeightedEvaluation:
+    if not evidence.sufficient or evidence.left_training is None or evidence.right_training is None:
+        return WeightedEvaluation()
+    # A 30-second regularizer and bounded weights are provisional research settings.
+    a = evidence.left_training.mae_s + 30
+    b = evidence.right_training.mae_s + 30
+    left_weight = min(0.8, max(0.2, b / (a + b)))
+    right_weight = 1 - left_weight
+    pairs, _, _, _ = match_observations(left, right)
+    average = [a.actual_s - (a.predicted_s + b.predicted_s) / 2 for a, b in pairs]
+    weighted = [
+        a.actual_s - (left_weight * a.predicted_s + right_weight * b.predicted_s)
+        for a, b in pairs
+    ]
+    return WeightedEvaluation(
+        left_weight=left_weight, right_weight=right_weight,
+        metrics=error_metrics(weighted),
+        mae_gain_vs_average_s=mean(
+            abs(a) - abs(b) for a, b in zip(average, weighted, strict=True)
+        ) if weighted else None,
+        paired_gain_vs_average=paired_gain(average, weighted, samples),
+    )
+
+
 def evaluate_intervals(
     train: list[Observation], test: list[Observation], cutoff: datetime,
     days: int, min_train: int,
@@ -257,7 +293,10 @@ def evaluate(
     bootstrap_samples: int = 0, compare_providers: tuple[str, str] | None = None,
     recent_days: int | None = None,
     interval_calibration_days: int | None = None,
+    weighted_eta: bool = False,
 ) -> EvaluationReport:
+    if weighted_eta and compare_providers is None:
+        raise ValueError("Weighted ETA requires an explicit provider pair")
     if len(observations) > MAX_OBSERVATIONS:
         raise ValueError("Too many observations")
     if type(bootstrap_samples) is not int or (bootstrap_samples != 0 and not 200 <= bootstrap_samples <= 2000):
@@ -307,6 +346,10 @@ def evaluate(
         comparison.reliability = assess_reliability(
             training[left], training[right], cutoff, recent_days, min_train, bootstrap_samples
         )
+        if weighted_eta:
+            comparison.weighted = evaluate_weighted_eta(
+                comparison.reliability, holdout[left], holdout[right], bootstrap_samples
+            )
 
     results = []
     for provider in sorted(providers):

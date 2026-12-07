@@ -401,3 +401,40 @@ def test_reliability_recent_window_excludes_old_pairs():
     assert comparison.reliability.matched_count == 1
     assert comparison.reliability.left_training.mae_s == 20
     assert comparison.reliability.right_training.mae_s == 60
+
+def test_weighted_eta_uses_only_training_reliability():
+    rows = []
+    for i in range(20):
+        rows += [observation(f"train-{i}", -2, 100, 120),
+                 observation(f"train-{i}", -2, 60, 120, "other")]
+    rows += [observation("test", 1, 100, 120), observation("test", 1, 60, 120, "other")]
+    result = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other"), weighted_eta=True
+    ).provider_comparison
+    assert result.weighted.left_weight == pytest.approx(90 / 140)
+    assert result.weighted.right_weight == pytest.approx(50 / 140)
+    assert result.weighted.metrics.mae_s == pytest.approx(120 - (100 * 90 + 60 * 50) / 140)
+    assert result.weighted.mae_gain_vs_average_s == pytest.approx(40 - result.weighted.metrics.mae_s)
+
+
+def test_weighted_eta_clips_extreme_weights_and_skips_cold_start():
+    rows = []
+    for i in range(20):
+        rows += [observation(f"train-{i}", -2, 100, 100),
+                 observation(f"train-{i}", -2, 10000, 100, "other")]
+    result = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other"), weighted_eta=True
+    ).provider_comparison
+    assert result.weighted.left_weight == 0.8
+    assert result.weighted.metrics is None
+    cold = evaluation.evaluate(
+        rows[:2], CUTOFF, compare_providers=("valhalla", "other"), weighted_eta=True
+    ).provider_comparison
+    assert cold.weighted.left_weight is None
+    assert cold.weighted.metrics is None
+    assert evaluation.evaluate(rows, CUTOFF, compare_providers=("valhalla", "other")).provider_comparison.weighted is None
+
+
+def test_weighted_eta_requires_explicit_provider_pair():
+    with pytest.raises(ValueError):
+        evaluation.evaluate([], CUTOFF, weighted_eta=True)
