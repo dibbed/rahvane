@@ -61,7 +61,7 @@ class OfflineAppTest {
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("گرگان")
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
         rule.waitUntil(30_000) {
-            rule.onAllNodesWithText("گرگان", substring = true).fetchSemanticsNodes().size >= 3
+            rule.onAllNodes(hasTestTag("place-result-0") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         // Verify a real result against the bundled index independently of the query field.
         val planner = OfflinePlanner(InstrumentationRegistry.getInstrumentation().targetContext)
@@ -70,7 +70,7 @@ class OfflineAppTest {
         assertTrue("Native maneuver data must survive serialization", native.routes.single().maneuvers.isNotEmpty())
         assertEquals("depart", native.routes.single().maneuvers.first().kind)
         assertEquals("arrive", native.routes.single().maneuvers.last().kind)
-        rule.onNodeWithTag("destination").performScrollTo().performTextReplacement("36.842, 54.435")
+        rule.onNodeWithTag("destination").performScrollTo().assertIsEnabled().performTextReplacement("36.842, 54.435")
         rule.onNodeWithTag("plan-route").performClick()
         rule.waitUntil(45_000) {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()

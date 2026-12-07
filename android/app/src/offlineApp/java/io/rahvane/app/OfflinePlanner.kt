@@ -15,6 +15,8 @@ import org.json.JSONObject
 
 internal class OfflinePlanner(context: Context, private val region: OfflineRegion? = GORGAN) {
     companion object {
+        // The native wrapper uses one private config filename per application.
+        private val nativeLock = Any()
         fun regions(context: Context): List<OfflineRegion> =
             parseRegions(boundedRead(context.assets.open("regions.json"), 32_000))
     }
@@ -55,8 +57,7 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     fun roads(): RoadMap = roadData
     fun search(query: String, near: Coordinate?): List<Place> = placeIndex.search(query, near)
 
-    @Synchronized
-    fun plan(origin: Coordinate, destination: Coordinate): Plan {
+    fun plan(origin: Coordinate, destination: Coordinate): Plan = synchronized(nativeLock) {
         require(activeRegion.contains(origin) && activeRegion.contains(destination) && origin != destination)
         val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "gorgan-").toFile()
         try {
@@ -84,7 +85,7 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
                 JSONObject().put("locations", JSONArray(listOf(origin.json(), destination.json())))
                     .put("costing", "auto").put("units", "km").toString()
             ))
-            return Valhalla(context, config).use { engine ->
+            Valhalla(context, config).use { engine ->
                 val result = engine.route(request) as ValhallaResponse.Json
                 val trip = JSONObject(moshi.adapter(RouteResponse::class.java).toJson(result.jsonResponse))
                     .getJSONObject("trip")

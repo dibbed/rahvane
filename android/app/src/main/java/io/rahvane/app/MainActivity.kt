@@ -904,8 +904,9 @@ class MainActivity : ComponentActivity() {
                                                 else if (places.isEmpty()) message = "مکانی پیدا نشد."
                                             }
                                         }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("جستجو") }
-                                        for (place in places) {
-                                            OutlinedButton(enabled = !busy, onClick = { choose(place.point, place.name) }, modifier = Modifier.fillMaxWidth()) {
+                                        for ((index, place) in places.withIndex()) {
+                                            OutlinedButton(enabled = !busy, onClick = { choose(place.point, place.name) },
+                                                modifier = Modifier.fillMaxWidth().testTag("place-result-$index")) {
                                                 Text(place.name + when (place.kind) {
                                                     "road" -> " (نقطه روی معبر)"
                                                     "address" -> " (پلاک ثبت‌شده؛ ورودی تأیید نشده)"
