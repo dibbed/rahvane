@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var locationRequest: CancellationSignal? = null
     private val gpsPreview = ForegroundSession<Location?>()
     private val navigationSession = NavigationSession()
+    private val routeOperations = RouteOperationGate()
     private var navigation by mutableStateOf(navigationSession.snapshot)
     private val previewActive get() = navigation.phase == NavigationPhase.RUNNING
     private val progressEstimate get() = navigation.progress
@@ -518,9 +519,10 @@ class MainActivity : ComponentActivity() {
 
         fun launchRequest(
             action: () -> Any?, local: Boolean = false, onFinished: () -> Unit = {},
-            onSuccess: (Any?) -> Unit,
+            operation: RouteOperation? = null, onSuccess: (Any?) -> Unit,
         ) {
-            if (busy) return
+            if (busy || (operation != null && !activityResumed)) return
+            val ticket = operation?.let { routeOperations.begin(it) ?: return }
             stopGpsPreview()
             locationRequest?.cancel()
             locationRequest = null
@@ -533,10 +535,13 @@ class MainActivity : ComponentActivity() {
             messageIsError = false
             scope.launch {
                 try {
-                    onSuccess(withContext(Dispatchers.IO) { action() })
+                    val result = withContext(Dispatchers.IO) { action() }
+                    if (ticket == null || routeOperations.finish(ticket, activityResumed)) onSuccess(result)
+                    else message = "محاسبه مسیر پس از خروج از صفحه نادیده گرفته شد."
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    if (ticket != null && !routeOperations.finish(ticket, activityResumed)) return@launch
                     messageIsError = true
                     message = if (local && useOffline) "مسیر یا داده آفلاین در دسترس نیست؛ محدوده نقشه را بررسی کنید."
                     else if (local) "عملیات فایل نقشه ناموفق بود." else when ((error as? ApiFailure)?.status) {
@@ -546,6 +551,7 @@ class MainActivity : ComponentActivity() {
                         else -> "دریافت اطلاعات ناموفق بود. تنظیمات اتصال را بررسی کنید."
                     }
                 } finally {
+                    if (ticket != null) routeOperations.finish(ticket, false)
                     busy = false
                     onFinished()
                 }
@@ -600,7 +606,7 @@ class MainActivity : ComponentActivity() {
             origin = format(sample.point)
             originName = "موقعیت فعلی"
             plan = null
-            launchRequest({ offlinePlanner.plan(sample.point, endpoint) }, local = true) {
+            launchRequest({ offlinePlanner.plan(sample.point, endpoint) }, local = true, operation = RouteOperation.REROUTING) {
                 plan = it as Plan
                 selected = 0
                 message = "مسیر آفلاین دوباره محاسبه شد. برای ادامه پایش، آن را دوباره شروع کنید."
@@ -646,7 +652,7 @@ class MainActivity : ComponentActivity() {
                     message = "نقطه خارج از محدوده آزمایشی ${activeRegion?.name ?: "نقشه"} است."
                 } else {
                     val planner = if (region == activeRegion) offlinePlanner else OfflinePlanner(this, region)
-                    launchRequest({ planner.plan(a, b) }, local = true) {
+                    launchRequest({ planner.plan(a, b) }, local = true, operation = RouteOperation.PLANNING) {
                         activeRegion = region
                         plan = it as Plan
                         selected = 0
@@ -665,7 +671,7 @@ class MainActivity : ComponentActivity() {
                         online = { RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) },
                         offline = { offlinePlanner.plan(a, b) })
                     result to if (result.usedFallback) offlinePlanner.roads() else null
-                }) {
+                }, operation = RouteOperation.PLANNING) {
                     @Suppress("UNCHECKED_CAST")
                     val resolved = it as Pair<HybridResult, RoadMap?>
                     val (result, offlineRoads) = resolved
@@ -1238,15 +1244,21 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         transferPause?.set(true)
         activityResumed = false
+        routeOperations.retire()
         stopSpeechPreview()
-        stopGpsPreview()
+        if (navigation.phase == NavigationPhase.RUNNING) pauseGpsPreview()
         locationRequest?.cancel()
         locationRequest = null
         mapView.onPause()
         super.onPause()
     }
     override fun onStop() { mapView.onStop(); super.onStop() }
-    override fun onDestroy() { stopSpeechPreview(); mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() {
+        routeOperations.retire()
+        stopGpsPreview()
+        mapView.onDestroy()
+        super.onDestroy()
+    }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

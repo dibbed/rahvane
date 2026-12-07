@@ -208,6 +208,9 @@ class PlannerTest {
             val scenario = rule.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
+            preview.performScrollTo().assertTextContains("ادامه پایش محلی GPS")
+            rule.onNodeWithTag("route-progress").assertDoesNotExist()
+            rule.onNodeWithTag("gps-end").performScrollTo().performClick()
             preview.performScrollTo().assertTextContains("شروع آزمایشی پایش محلی GPS")
         } else {
             rule.onNodeWithTag("gps-preview").assertDoesNotExist()

@@ -14,8 +14,11 @@ permission checks.
   not confirmation of the driven road or actual requested destination.
   Three reliable near-end fixes spanning at least six seconds and within
   40 metres including reported accuracy retire the GPS registration.
-- Ending, changing the selected route, or leaving the foreground clears
-  the session. Nothing is persisted or resumed after process death.
+- Ending or changing the selected route clears the session. Leaving the
+  foreground pauses an active session and unregisters GPS. Only explicit
+  resume in the same activity is allowed; nothing is persisted or resumed
+  after process death. Planning and rerouting use mutually exclusive
+  foreground tickets; a result from a retired ticket is ignored.
 
 One-shot local rerouting remains deliberately limited to the existing
 consent and coverage checks. Continuous rerouting, segment-based ETA,
