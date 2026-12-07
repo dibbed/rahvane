@@ -122,3 +122,40 @@ def test_holdout_values_do_not_change_fitted_bias():
     high = observation("b", 1, 100, 10000)
     assert evaluation.evaluate([train, low], CUTOFF, 1).providers[0].bias_s == 20
     assert evaluation.evaluate([train, high], CUTOFF, 1).providers[0].bias_s == 20
+
+
+def test_paired_bootstrap_estimates_gain_on_the_same_holdout():
+    rows = [observation("train", -1, 100, 120)] + [
+        observation(f"test-{i}", i + 1, 100, 130) for i in range(20)
+    ]
+    first = evaluation.evaluate(rows, CUTOFF, 1, bootstrap_samples=200).providers[0]
+    second = evaluation.evaluate(rows, CUTOFF, 1, bootstrap_samples=200).providers[0]
+    assert first.paired_gain == second.paired_gain
+    assert first.paired_gain.mean_s == 20
+    assert first.paired_gain.lower_s == 20
+    assert first.paired_gain.upper_s == 20
+    assert first.paired_gain.count == 20
+
+
+def test_bootstrap_is_opt_in_and_small_holdouts_have_no_interval():
+    rows = [observation("train", -1, 100, 120)] + [
+        observation(f"test-{i}", i + 1, 100, 130) for i in range(19)
+    ]
+    assert evaluation.evaluate(rows, CUTOFF, 1, bootstrap_samples=200).providers[0].paired_gain is None
+    rows.append(observation("extra", 21, 100, 130))
+    assert evaluation.evaluate(rows, CUTOFF, 1).providers[0].paired_gain is None
+    assert evaluation.evaluate(rows, CUTOFF, 20, bootstrap_samples=200).providers[0].paired_gain is None
+
+
+def test_bootstrap_can_report_worse_predictions():
+    rows = [observation("train", -1, 100, 120)] + [
+        observation(f"test-{i}", i + 1, 100, 100) for i in range(20)
+    ]
+    gain = evaluation.evaluate(rows, CUTOFF, 1, bootstrap_samples=200).providers[0].paired_gain
+    assert gain.mean_s == gain.lower_s == gain.upper_s == -20
+
+
+@pytest.mark.parametrize("samples", [-1, 199, 2001])
+def test_bootstrap_work_is_bounded(samples):
+    with pytest.raises(ValueError):
+        evaluation.evaluate([], CUTOFF, bootstrap_samples=samples)
