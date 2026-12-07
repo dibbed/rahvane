@@ -98,3 +98,10 @@ search and real route selection, and writes screenshots of the home and
 route states to its additional test outputs. The screenshots contain
 public fixture routes and no visible credentials. These are emulator
 checks, not a usability study or physical-device validation.
+
+The primary route action remains visible below the scrolling controls on
+compact phones. Coordinate and connection inputs use left-to-right text
+direction within the Persian UI. A map viewport resize refits the current
+route or loaded region after layout, with padding bounded by map size.
+The emulator test checks the actual visible selected line in the map image
+(not just route-card semantics) before saving its route screenshot.
