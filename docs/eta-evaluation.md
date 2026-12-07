@@ -169,3 +169,24 @@ average on the identical matched holdout set. The optional paired
 bootstrap uses the same limitations as above. This combines estimates
 for a single independently verified driven route; it is not route
 fusion or evidence of better route choices. The live router is unchanged.
+
+## Shadow route ranking
+
+Run the offline experiment with a local normalized candidate array and an
+aggregate interval evaluation report:
+
+```sh
+uv run python -m scripts.rank_shadow --routes data/candidates.json --evaluation data/report.json --uncertainty-weight 0.5
+```
+
+This reports the corrected ETA, distance penalty and uncertainty penalty
+(radius times a user-specified weight between zero and one) in equivalent
+seconds, without printing geometry or identifiers. The interval fit and
+calibration must each have at least 20 observations (or the configured
+minimum), and the report cutoff must precede or equal each candidate's
+receipt time by no more than 30 days. This is a provisional freshness rule,
+not evidence of calibration stability. If any candidate lacks usable
+evidence, all scores revert to the uncalibrated policy. No partial mixing of
+calibrated and raw scores. This is an offline replay tool for operator-
+verified data, not a way to infer counterfactual travel times or activate
+live calibration. Keep route inputs and evaluation reports local.
