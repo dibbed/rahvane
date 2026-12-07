@@ -41,3 +41,19 @@ packaged region, measure app/graph size and cold start, and review native
 dependencies, route equivalence and OpenStreetMap attribution and [ODbL
 requirements](https://www.openstreetmap.org/copyright). No graph is bundled
 or redistributed here. No personal device is required for the prototype.
+
+## Android CI fixtures
+
+Dispatch Android live integration with the offline probe enabled. Select
+Monaco for the small smoke test or Gorgan to fetch the pinned Geofabrik Iran
+extract and crop it on the runner before building the test graph. The
+Gorgan case is manual only; ordinary CI still uses Monaco. The workflow
+checks the source SHA-256, includes no location history, and does not upload
+the extract, tile data, or test APK. The ordinary app does not bundle tiles.
+
+Both fixtures use public test coordinates, with two pairs inside the
+graph and one outside. The offline test also reopens the engine with an
+empty tiles directory. This is a feasibility check, not an administrative
+metadata, routing legality, or app-release validation. Map data copyright
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright);
+source extracts are from [Geofabrik](https://download.geofabrik.de/).

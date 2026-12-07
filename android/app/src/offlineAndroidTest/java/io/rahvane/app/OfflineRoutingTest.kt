@@ -15,6 +15,7 @@ import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.ValhallaException
 import com.valhalla.valhalla.ValhallaResponse
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,7 +24,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OfflineRoutingTest {
-    @Test fun resolvesPublicMonacoRoutesWithNoActiveNetwork() {
+    @Test fun resolvesPublicFixtureRoutesWithNoActiveNetwork() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -71,10 +72,14 @@ class OfflineRoutingTest {
             val config = requireNotNull(moshi.adapter(ValhallaConfig::class.java).fromJson(configJson.toString()))
             val requestAdapter = moshi.adapter(RouteRequest::class.java)
             val responseAdapter = moshi.adapter(RouteResponse::class.java)
-            val endpoints = listOf(
-                "{\"lat\":43.738293,\"lon\":7.424532}" to "{\"lat\":43.731715,\"lon\":7.414668}",
-                "{\"lat\":43.738293,\"lon\":7.424532}" to "{\"lat\":43.738264,\"lon\":7.419033}"
-            )
+            val routes = JSONObject(assets.open("routes.json").bufferedReader().use { it.readText() })
+            val pairs = routes.getJSONArray("inside")
+            assertTrue("The probe requires at least two in-coverage pairs", pairs.length() >= 2)
+            fun request(locations: JSONArray): RouteRequest =
+                requireNotNull(requestAdapter.fromJson(
+                    JSONObject().put("locations", locations).put("costing", "auto")
+                        .put("units", "km").toString()
+                ))
 
             fun requireNoRoute(engine: Valhalla, request: RouteRequest, scenario: String) {
                 try {
@@ -85,23 +90,17 @@ class OfflineRoutingTest {
                 }
             }
 
-            val outside = requireNotNull(requestAdapter.fromJson(
-                """{"locations":[{"lat":43.738293,"lon":7.424532},{"lat":48.85837,"lon":2.29448}],"costing":"auto","units":"km"}"""
-            ))
-            val inside = requireNotNull(requestAdapter.fromJson(
-                """{"locations":[${endpoints[0].first},${endpoints[0].second}],"costing":"auto","units":"km"}"""
-            ))
+            val outside = request(routes.getJSONArray("outside"))
+            val inside = request(pairs.getJSONArray(0))
 
             val openStarted = SystemClock.elapsedRealtime()
             Valhalla(context, config).use { engine ->
                 val openMs = SystemClock.elapsedRealtime() - openStarted
                 val routeTimesMs = mutableListOf<Long>()
-                endpoints.forEach { (from, to) ->
-                    val request = requireNotNull(requestAdapter.fromJson(
-                        """{"locations":[${from},${to}],"costing":"auto","units":"km"}"""
-                    ))
+                for (i in 0 until pairs.length()) {
+                    val routeRequest = request(pairs.getJSONArray(i))
                     val routeStarted = SystemClock.elapsedRealtime()
-                    val result = engine.route(request) as ValhallaResponse.Json
+                    val result = engine.route(routeRequest) as ValhallaResponse.Json
                     routeTimesMs += SystemClock.elapsedRealtime() - routeStarted
                     val trip = JSONObject(responseAdapter.toJson(result.jsonResponse)).getJSONObject("trip")
                     assertTrue(trip.getJSONObject("summary").getDouble("length") > 0.0)
@@ -117,7 +116,7 @@ class OfflineRoutingTest {
             check(tileDir.deleteRecursively() && tileDir.mkdirs())
             Valhalla(context, config).use { engine -> requireNoRoute(engine, inside, "missing tiles") }
             requireOffline()
-            Log.i("RahvaneOfflineProbe", "Two public routes calculated with networking disabled")
+            Log.i("RahvaneOfflineProbe", "Public routes calculated with networking disabled")
         } finally {
             workspace.deleteRecursively()
             context.filesDir.resolve("valhalla.json").delete()

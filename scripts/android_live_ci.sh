@@ -4,14 +4,38 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p data/android-ci
 work="$PWD/data/android-ci"
-curl --fail --location --connect-timeout 10 --max-time 25 --retry 2 --retry-connrefused --retry-max-time 55 --output "$work/monaco.osm.pbf" https://download.geofabrik.de/europe/monaco-261205.osm.pbf
-echo "184d87f4c232e3b46cac6ace9f1ae5051808a845c85d59c82211c54d13258893  $work/monaco.osm.pbf" | sha256sum -c -
+region=monaco
+if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
+  region="${RAHVANE_OFFLINE_REGION:-monaco}"
+fi
+case "$region" in
+  monaco)
+    source_url=https://download.geofabrik.de/europe/monaco-261205.osm.pbf
+    source_sha=184d87f4c232e3b46cac6ace9f1ae5051808a845c85d59c82211c54d13258893
+    ;;
+  gorgan)
+    source_url=https://download.geofabrik.de/asia/iran/iran-261205.osm.pbf
+    source_sha=958470185c3a806b63000dd82e516f6fc961ac9ee1f2c37e2211a803a2d918c3
+    ;;
+  *) echo "Unsupported offline fixture region" >&2; exit 2 ;;
+esac
+pbf="$work/$region.osm.pbf"
+source_pbf="$pbf"
+if [[ "$region" == gorgan ]]; then source_pbf="$work/iran.osm.pbf"; fi
+curl --fail --location --connect-timeout 10 --max-time 120 --retry 2 --retry-connrefused \
+  --retry-max-time 180 --output "$source_pbf" "$source_url"
+echo "$source_sha  $source_pbf" | sha256sum -c -
+if [[ "$region" == gorgan ]]; then
+  osmium extract --bbox 54.32,36.75,54.55,36.93 --strategy smart \
+    -S types=restriction,multipolygon --output "$pbf" "$source_pbf"
+  rm -- "$source_pbf"
+fi
 printf '%s\n' 'pyvalhalla==3.8.3 --hash=sha256:7dd3277502451df842f7e13f123b607e9a8380352e80c0cdff2bc4411b5c9fea' > "$work/engine-requirements.txt"
 uv venv --python 3.12 "$work/engine"
 uv pip install --python "$work/engine/bin/python" --require-hashes --no-deps --only-binary=:all: -r "$work/engine-requirements.txt"
 "$work/engine/bin/valhalla_build_config" --mjolnir-tile-dir "$work/tiles" --mjolnir-tile-extract "$work/tiles.tar" --mjolnir-admin "$work/admin.sqlite" --mjolnir-timezone "$work/timezone.sqlite" --mjolnir-concurrency 2 --httpd-service-listen tcp://127.0.0.1:18002 > "$work/valhalla.json"
 native="$work/engine/lib/python3.12/site-packages/valhalla/bin"
-"$native/valhalla_build_tiles" -j 2 -c "$work/valhalla.json" "$work/monaco.osm.pbf" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
+"$native/valhalla_build_tiles" -j 2 -c "$work/valhalla.json" "$pbf" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
 if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   # Never manipulate networking outside the single hosted CI emulator.
   [[ "${GITHUB_ACTIONS:-}" == true ]]
@@ -22,6 +46,7 @@ if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   mkdir -p "$fixture"
   cp -R "$work/tiles" "$fixture/tiles"
   cp "$work/valhalla.json" "$fixture/config.json"
+  cp "tests/scenarios/offline-$region.json" "$fixture/routes.json"
   export RAHVANE_OFFLINE_FIXTURE="$fixture"
   adb shell cmd connectivity airplane-mode enable
   adb shell svc wifi disable
