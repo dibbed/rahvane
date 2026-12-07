@@ -213,3 +213,22 @@ def test_geometry_comparison_is_opt_in():
             assert compared.ranking == default.ranking
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("code", "expected"), [
+    ("NoSegment", "no_route"),
+    ("NoRoute", "no_route"),
+    ("InvalidInput", "invalid_response"),
+])
+def test_valhalla_recognizes_known_no_route_codes(code, expected):
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(400, json={"code": code}))
+        ) as client:
+            result = await Router([Valhalla(client, "http://localhost:8002")]).route(
+                RouteRequest(**REQUEST)
+            )
+            assert not result.routes
+            assert result.providers[0].status == expected
+
+    asyncio.run(run())

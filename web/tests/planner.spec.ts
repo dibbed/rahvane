@@ -153,3 +153,22 @@ test("swaps endpoints and clears the previous route comparison", async ({ page }
   await expect(page.locator(".route-card")).toHaveCount(2);
   expect(submitted).toEqual([{ lat: 36.84, lon: 54.43 }, { lat: 36.85, lon: 54.44 }]);
 });
+
+
+test("distinguishes no route from an unavailable routing engine", async ({ page }) => {
+  let statuses = ["no_route"];
+  await page.route("**/v1/routes", (route) => route.fulfill({
+    status: 503,
+    json: { detail: { providers: statuses.map((status) => ({ status })) } },
+  }));
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  const submit = page.getByRole("button", { name: "مقایسه مسیرها" });
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("برای این نقاط مسیری پیدا نشد.");
+  await expect(page.locator(".route-card")).toHaveCount(0);
+  statuses = ["no_route", "unavailable"];
+  await submit.click();
+  await expect(page.getByRole("alert")).toHaveText("موتور مسیریابی در دسترس نیست. دوباره تلاش کنید.");
+  await expect(page.locator(".route-card")).toHaveCount(0);
+});
