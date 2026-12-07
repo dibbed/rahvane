@@ -1,7 +1,16 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base AS build
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN pip install --no-cache-dir uv==0.8.4 && uv sync --locked --no-dev
+RUN pip install --no-cache-dir uv==0.13.4 && uv sync --locked --no-dev
+
+FROM base
+WORKDIR /app
+COPY --from=build /app/.venv ./.venv
 COPY rahvane ./rahvane
 RUN useradd --system --uid 10001 appuser
 USER appuser
