@@ -57,3 +57,9 @@ empty tiles directory. This is a feasibility check, not an administrative
 metadata, routing legality, or app-release validation. Map data copyright
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright);
 source extracts are from [Geofabrik](https://download.geofabrik.de/).
+
+The offline CI probe compares each public in-coverage request against the
+Linux Valhalla build using the exact same tile files and local-only settings.
+Logs report whether encoded geometry hashes match and the signed changes in
+kilometers and seconds (Android minus Linux). This reports disagreements
+rather than masking them or using two fixtures to set a release threshold.

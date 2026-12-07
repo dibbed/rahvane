@@ -47,6 +47,7 @@ if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   cp -R "$work/tiles" "$fixture/tiles"
   cp "$work/valhalla.json" "$fixture/config.json"
   cp "tests/scenarios/offline-$region.json" "$fixture/routes.json"
+  "$work/engine/bin/python" scripts/offline_reference.py "$fixture"
   export RAHVANE_OFFLINE_FIXTURE="$fixture"
   adb shell cmd connectivity airplane-mode enable
   adb shell svc wifi disable
@@ -69,11 +70,12 @@ with ZipFile(test) as apk:
 print(f"normalDebugApkBytes={app.stat().st_size} testApkWithFixtureBytes={test.stat().st_size}")
 PY
   adb logcat -d -s RahvaneOfflineProbe:I "*:S" |
-    grep -E 'tileBytes=|sameRouteMs=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
+    grep -E 'tileBytes=|sameRouteMs=|parityCase=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
   grep -q 'outside fixture:' "$work/offline-probe.log"
   grep -q 'missing tiles:' "$work/offline-probe.log"
   grep -q 'tileBytes=' "$work/offline-probe.log"
   grep -q 'sameRouteMs=' "$work/offline-probe.log"
+  grep -q 'parityCase=' "$work/offline-probe.log"
   exit
 fi
 

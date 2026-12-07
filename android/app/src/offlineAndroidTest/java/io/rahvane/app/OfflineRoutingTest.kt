@@ -15,6 +15,7 @@ import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.ValhallaException
 import com.valhalla.valhalla.ValhallaResponse
 import java.io.File
+import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -74,7 +75,10 @@ class OfflineRoutingTest {
             val requestAdapter = moshi.adapter(RouteRequest::class.java)
             val responseAdapter = moshi.adapter(RouteResponse::class.java)
             val routes = JSONObject(assets.open("routes.json").bufferedReader().use { it.readText() })
+            val reference = JSONObject(assets.open("linux-reference.json").bufferedReader().use { it.readText() })
+            val referenceRoutes = reference.getJSONArray("routes")
             val pairs = routes.getJSONArray("inside")
+            assertEquals(pairs.length(), referenceRoutes.length())
             assertTrue("The probe requires at least two in-coverage pairs", pairs.length() >= 2)
             fun request(locations: JSONArray): RouteRequest =
                 requireNotNull(requestAdapter.fromJson(
@@ -113,7 +117,22 @@ class OfflineRoutingTest {
                     val trip = JSONObject(responseAdapter.toJson(result.jsonResponse)).getJSONObject("trip")
                     assertTrue(trip.getJSONObject("summary").getDouble("length") > 0.0)
                     assertTrue(trip.getJSONArray("legs").length() > 0)
-                    assertTrue(trip.getJSONArray("legs").getJSONObject(0).getString("shape").isNotBlank())
+                    val shape = trip.getJSONArray("legs").getJSONObject(0).getString("shape")
+                    assertTrue(shape.isNotBlank())
+                    val hash = MessageDigest.getInstance("SHA-256")
+                        .digest(shape.toByteArray(Charsets.US_ASCII))
+                        .joinToString("") { "%02x".format(it) }
+                    val linux = referenceRoutes.getJSONObject(i)
+                    val summary = trip.getJSONObject("summary")
+                    val lengthDelta = summary.getDouble("length") - linux.getDouble("lengthKm")
+                    val timeDelta = summary.getDouble("time") - linux.getDouble("timeSeconds")
+                    assertTrue(lengthDelta.isFinite() && timeDelta.isFinite())
+                    Log.i(
+                        "RahvaneOfflineProbe",
+                        "parityCase=$i linux=${reference.getString("engineVersion")} " +
+                            "shapeMatch=${hash == linux.getString("sha256")} " +
+                            "lengthDeltaKm=$lengthDelta timeDeltaSeconds=$timeDelta",
+                    )
                 }
                 val original = shapeAndLength(engine, inside)
                 val repeatTimesMs = List(8) {
