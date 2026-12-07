@@ -9,9 +9,9 @@ import java.util.Locale
 
 internal const val MAX_PLACE_BYTES = 16_000_000
 private const val MAX_PLACES = 50_000
-private val numberToken = Regex("""(?U)\b\d+(?:/\d+)*\b""")
-private val numberSeparator = Regex("""(?<=\d)\s*/\s*(?=\d)""")
-private val space = Regex("""(?U)\s+""")
+private val numberToken = Regex("""(?<![\p{L}\p{N}_])\p{Nd}+(?:/\p{Nd}+)*(?![\p{L}\p{N}_])""")
+private val numberSeparator = Regex("""(?<=\p{Nd}) */ *(?=\p{Nd})""")
+private val space = Regex("""[\p{Z}\s\u0085\u001c-\u001f]+""")
 
 internal fun normalizePlaceName(value: String): String {
     val digits = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
@@ -25,9 +25,10 @@ internal fun normalizePlaceName(value: String): String {
                 else -> c
             }
         }.joinToString("").lowercase(Locale.ROOT)
-    return numberSeparator.replace(normalized, "/")
+    val cleaned = normalized
         .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() && it != 'ـ' }
         .replace(space, " ").trim()
+    return numberSeparator.replace(cleaned, "/")
 }
 
 internal class LocalPlaceIndex(private val entries: List<Pair<Place, List<String>>>) {
