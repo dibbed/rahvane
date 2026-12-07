@@ -12,6 +12,7 @@ import com.valhalla.api.models.RouteRequest
 import com.valhalla.api.models.RouteResponse
 import com.valhalla.config.models.ValhallaConfig
 import com.valhalla.valhalla.Valhalla
+import com.valhalla.valhalla.ValhallaException
 import com.valhalla.valhalla.ValhallaResponse
 import java.io.File
 import org.json.JSONObject
@@ -75,6 +76,22 @@ class OfflineRoutingTest {
                 "{\"lat\":43.738293,\"lon\":7.424532}" to "{\"lat\":43.738264,\"lon\":7.419033}"
             )
 
+            fun requireNoRoute(engine: Valhalla, request: RouteRequest, scenario: String) {
+                try {
+                    engine.route(request)
+                    throw AssertionError("Unexpected route for $scenario")
+                } catch (error: ValhallaException.Internal) {
+                    Log.i("RahvaneOfflineProbe", "$scenario: ${error.message}")
+                }
+            }
+
+            val outside = requireNotNull(requestAdapter.fromJson(
+                """{"locations":[{"lat":43.738293,"lon":7.424532},{"lat":48.85837,"lon":2.29448}],"costing":"auto","units":"km"}"""
+            ))
+            val inside = requireNotNull(requestAdapter.fromJson(
+                """{"locations":[${endpoints[0].first},${endpoints[0].second}],"costing":"auto","units":"km"}"""
+            ))
+
             val openStarted = SystemClock.elapsedRealtime()
             Valhalla(context, config).use { engine ->
                 val openMs = SystemClock.elapsedRealtime() - openStarted
@@ -92,8 +109,13 @@ class OfflineRoutingTest {
                     assertTrue(trip.getJSONArray("legs").getJSONObject(0).getString("shape").isNotBlank())
                 }
                 requireOffline()
+                requireNoRoute(engine, outside, "outside fixture")
                 Log.i("RahvaneOfflineProbe", "tileBytes=$tileBytes copyMs=$copyMs openMs=$openMs routeMs=$routeTimesMs")
             }
+            requireOffline()
+            // Reopen the engine after replacing the graph with an empty directory.
+            check(tileDir.deleteRecursively() && tileDir.mkdirs())
+            Valhalla(context, config).use { engine -> requireNoRoute(engine, inside, "missing tiles") }
             requireOffline()
             Log.i("RahvaneOfflineProbe", "Two public routes calculated with networking disabled")
         } finally {
