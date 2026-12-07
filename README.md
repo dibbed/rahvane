@@ -87,3 +87,11 @@ or invalid. Probes are time- and size-bounded, with only one active per API
 process. A successful response does **not** qualify the graph or prove a
 route can be calculated. Restrict probe access to internal monitoring at the
 ingress and use the graph qualification check before serving routes.
+
+### Provider boundary
+
+The router independently checks candidate count (at most three per provider),
+provider identity, endpoint direction, geometry length and speed plausibility
+before ranking. An invalid batch is excluded without discarding other providers'
+responses. These checks do not establish road legality, turn restrictions or
+traffic conditions.

@@ -206,11 +206,12 @@ class Router:
                 async with asyncio.timeout(self.deadline_s):
                     async with self.slots:
                         candidates = await provider.routes(request)
-                        if not isinstance(candidates, list):
+                        if not isinstance(candidates, list) or len(candidates) > 3:
                             raise ProviderError("invalid_response")
                         for candidate in candidates:
                             if not isinstance(candidate, Route) or candidate.provider != provider.name:
                                 raise ProviderError("invalid_response")
+                            validate_route(candidate, request)
                         routes = candidates
                 if not routes:
                     status = "no_route"

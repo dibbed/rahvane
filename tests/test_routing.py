@@ -288,3 +288,36 @@ def test_unexpected_provider_failure_is_isolated_and_redacted(caplog):
     asyncio.run(run())
     assert "RuntimeError" in caplog.text
     assert "sensitive upstream response" not in caplog.text
+
+def test_router_validates_geometry_even_when_adapter_does_not():
+    from datetime import UTC, datetime
+
+    from rahvane.routing import Route
+
+    class Unchecked:
+        name = "unchecked"
+
+        async def routes(self, request):
+            return [Route(provider=self.name, duration_s=180, distance_m=1700,
+                          geometry=list(reversed(GEOMETRY)), received_at=datetime.now(UTC))]
+
+    result = asyncio.run(Router([Unchecked()]).route(RouteRequest(**REQUEST)))
+    assert not result.routes
+    assert result.providers[0].status == "invalid_response"
+
+
+def test_router_rejects_unbounded_candidate_batch():
+    from datetime import UTC, datetime
+
+    from rahvane.routing import Route
+
+    class TooMany:
+        name = "too-many"
+
+        async def routes(self, request):
+            return [Route(provider=self.name, duration_s=180, distance_m=1700,
+                          geometry=GEOMETRY, received_at=datetime.now(UTC))] * 4
+
+    result = asyncio.run(Router([TooMany()]).route(RouteRequest(**REQUEST)))
+    assert not result.routes
+    assert result.providers[0].status == "invalid_response"
