@@ -26,3 +26,17 @@ The planner can show up to the first 50 steps before departure. Known maneuvers 
 After downloading the local roads, use the save button to keep a copy in the app's private directory. The saved map can be opened or deleted without an access token or network connection. The app verifies the bounded GeoJSON linework before rendering or writing, and replaces the previous file atomically. The cache holds one OSM road extract only, not tokens, GPS samples, destinations or route history. Android backup is disabled. A saved map may be out of date; refresh it explicitly when online. OSM attribution remains visible.
 
 The map is not an offline routing graph, nor does it provide offline search. The backend remains necessary for new routing requests, including rerouting. Full device-local routing is not part of this cache.
+
+## Synthetic reroute replay
+
+The test-only route monitor and emulator replay check the distance-based rules
+with a deterministic clock and synthetic samples near public Monaco fixture
+points. The harness must make no request before opt-in, for an ambiguous
+parallel position, for an early departure, for a stale fix, or during the
+retry cooldown. After sustained departure it checks one request against the
+same loopback Valhalla fixture as the planner.
+
+The replay logic is only in Gradle test source sets. It neither requests
+Android location permissions nor activates foreground monitoring, rerouting,
+voice prompts, tracking, or telemetry in the app. It is not a GPS-provider,
+road-level map-matching, on-road safety, or battery test.
