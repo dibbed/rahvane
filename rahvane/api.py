@@ -154,7 +154,7 @@ def create_app(
         index = request.app.state.places
         if index is None:
             raise HTTPException(503, "Place index is not configured")
-        return PlaceResult(places=index.search(body.query, body.limit))
+        return PlaceResult(places=index.search(body.query, body.limit, near=body.near))
 
     @app.get("/v1/map/roads", dependencies=[Depends(authorize)])
     async def map_roads(request: Request):
