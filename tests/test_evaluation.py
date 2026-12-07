@@ -159,3 +159,70 @@ def test_bootstrap_can_report_worse_predictions():
 def test_bootstrap_work_is_bounded(samples):
     with pytest.raises(ValueError):
         evaluation.evaluate([], CUTOFF, bootstrap_samples=samples)
+
+
+def test_provider_comparison_uses_only_consistent_shared_holdout_trips():
+    rows = [
+        observation("shared", 1, 100, 140),
+        observation("shared", 1, 130, 140, provider="other"),
+        observation("left-only", 2, 100, 300),
+        observation("right-only", 2, 100, 100, provider="other"),
+        observation("inconsistent", 3, 100, 140),
+        observation("inconsistent", 3, 100, 150, provider="other"),
+        observation("training", -1, 100, 120),
+        observation("training", -1, 100, 120, provider="other"),
+    ]
+    report = evaluation.evaluate(rows, CUTOFF, compare_providers=("valhalla", "other"))
+    comparison = report.provider_comparison
+    assert comparison.left_provider == "valhalla"
+    assert comparison.right_provider == "other"
+    assert comparison.matched_count == 1
+    assert comparison.left_only_count == 1
+    assert comparison.right_only_count == 1
+    assert comparison.inconsistent_count == 1
+    assert comparison.left_baseline.mae_s == 40
+    assert comparison.right_baseline.mae_s == 10
+    assert comparison.mae_gain_s == 30
+    assert comparison.paired_gain is None
+    assert evaluation.evaluate(rows, CUTOFF).provider_comparison is None
+
+
+def test_provider_comparison_omits_inference_without_shared_trips():
+    rows = [observation("left", 1, 100, 120), observation("right", 1, 100, 120, "other")]
+    result = evaluation.evaluate(rows, CUTOFF, compare_providers=("valhalla", "other")).provider_comparison
+    assert result.matched_count == 0
+    assert result.left_baseline is None
+    assert result.right_baseline is None
+    assert result.mae_gain_s is None
+    assert result.paired_gain is None
+
+
+def test_provider_comparison_bootstrap_is_paired_and_ordered():
+    rows = []
+    for i in range(20):
+        rows.extend([observation(str(i), 1, 100, 130), observation(str(i), 1, 120, 130, "other")])
+    result = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other"), bootstrap_samples=200
+    ).provider_comparison
+    assert result.mae_gain_s == 20
+    assert result.paired_gain.mean_s == result.paired_gain.lower_s == result.paired_gain.upper_s == 20
+    assert result.paired_gain.count == 20
+
+
+@pytest.mark.parametrize("pair", [("valhalla", "valhalla"), ("valhalla", "missing")])
+def test_invalid_provider_comparison_rejected(pair):
+    rows = [observation("a", 1, 100, 120)]
+    with pytest.raises(ValueError):
+        evaluation.evaluate(rows, CUTOFF, compare_providers=pair)
+
+
+def test_provider_comparison_excludes_different_prediction_times():
+    a = observation("shared", 1, 100, 140)
+    b = observation("shared", 1, 110, 140, "other").model_copy(
+        update={"predicted_at": a.predicted_at - timedelta(seconds=1)}
+    )
+    comparison = evaluation.evaluate(
+        [a, b], CUTOFF, compare_providers=("valhalla", "other")
+    ).provider_comparison
+    assert comparison.matched_count == 0
+    assert comparison.inconsistent_count == 1

@@ -55,11 +55,25 @@ class ProviderEvaluation(BaseModel):
     paired_gain: PairedGain | None = None
 
 
+class ProviderComparison(BaseModel):
+    left_provider: str
+    right_provider: str
+    matched_count: int
+    left_only_count: int
+    right_only_count: int
+    inconsistent_count: int
+    left_baseline: ErrorMetrics | None
+    right_baseline: ErrorMetrics | None
+    mae_gain_s: float | None
+    paired_gain: PairedGain | None
+
+
 class EvaluationReport(BaseModel):
     cutoff: AwareDatetime
     min_train: int
     excluded_crossing_count: int
     providers: list[ProviderEvaluation]
+    provider_comparison: ProviderComparison | None = None
 
 
 def error_metrics(errors: list[float]) -> ErrorMetrics | None:
@@ -93,9 +107,42 @@ def paired_gain(errors: list[float], corrected: list[float], samples: int) -> Pa
     )
 
 
+def compare_provider_holdouts(
+    left: str, right: str, holdout: dict[str, list[Observation]], samples: int
+) -> ProviderComparison:
+    left_rows = {row.trip_id: row for row in holdout.get(left, [])}
+    right_rows = {row.trip_id: row for row in holdout.get(right, [])}
+    left_errors = []
+    right_errors = []
+    inconsistent = 0
+    for trip_id in sorted(left_rows.keys() & right_rows.keys()):
+        a, b = left_rows[trip_id], right_rows[trip_id]
+        if (a.predicted_at, a.completed_at, a.actual_s) != (b.predicted_at, b.completed_at, b.actual_s):
+            inconsistent += 1
+            continue
+        left_errors.append(a.actual_s - a.predicted_s)
+        right_errors.append(b.actual_s - b.predicted_s)
+    gain = (
+        mean(abs(a) - abs(b) for a, b in zip(left_errors, right_errors, strict=True))
+        if left_errors else None
+    )
+    return ProviderComparison(
+        left_provider=left,
+        right_provider=right,
+        matched_count=len(left_errors),
+        left_only_count=len(left_rows.keys() - right_rows.keys()),
+        right_only_count=len(right_rows.keys() - left_rows.keys()),
+        inconsistent_count=inconsistent,
+        left_baseline=error_metrics(left_errors),
+        right_baseline=error_metrics(right_errors),
+        mae_gain_s=gain,
+        paired_gain=paired_gain(left_errors, right_errors, samples),
+    )
+
+
 def evaluate(
     observations: list[Observation], cutoff: datetime, min_train: int = 20, *,
-    bootstrap_samples: int = 0
+    bootstrap_samples: int = 0, compare_providers: tuple[str, str] | None = None
 ) -> EvaluationReport:
     if len(observations) > MAX_OBSERVATIONS:
         raise ValueError("Too many observations")
@@ -131,6 +178,13 @@ def evaluate(
         if trip_splits.setdefault(row.trip_id, split) != split:
             raise ValueError("Trip observations span different temporal splits")
 
+    comparison = None
+    if compare_providers is not None:
+        left, right = compare_providers
+        if left == right or left not in providers or right not in providers:
+            raise ValueError("Compare two distinct observed providers")
+        comparison = compare_provider_holdouts(left, right, holdout, bootstrap_samples)
+
     results = []
     for provider in sorted(providers):
         train = training[provider]
@@ -160,4 +214,5 @@ def evaluate(
         min_train=min_train,
         excluded_crossing_count=excluded,
         providers=results,
+        provider_comparison=comparison,
     )

@@ -38,7 +38,7 @@ The command writes aggregate results to stdout without trip identifiers. It make
 
 ## Limits
 
-Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; prediction intervals are not implemented. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
+Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; prediction intervals are not implemented. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Use the explicit paired provider comparison below when the same trip and route have been independently verified.
 
 The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
 
@@ -78,3 +78,26 @@ test of arithmetic and time splitting, not evidence of improved ETA.
 ## Paired uncertainty
 
 To estimate the holdout mean absolute-error gain, explicitly pass `--bootstrap-samples 1000`. The gain is baseline absolute error minus corrected absolute error on each of the same trips. Positive values favour the correction; negative values indicate deterioration. A deterministic percentile bootstrap resamples these paired differences and reports an approximate 95% interval, conditional on the fitted correction and independent, representative trips. The interval is omitted when fewer than 20 holdout trips are present, calibration is unavailable, or sampling is disabled. The minimum count is a guardrail, not proof of adequacy. Repeated users, correlated trips, training uncertainty and geographic shifts require a different design; this does not establish a causal or generalizable improvement. No live ETA or provider weight is changed. Inputs are capped at 16 MB and 10,000 observations, and sampling at 2,000 replicates.
+
+## Paired provider comparison
+
+Use `--compare-providers LEFT RIGHT` only when the data preparation process
+has confirmed that both predictions refer to the same driven route, travel
+mode and departure conditions. Do not compare predictions for untraveled
+alternatives against the duration of a different driven route.
+
+The comparison is limited to the requested pair and the temporal holdout.
+It matches opaque trip IDs and requires identical prediction timestamps,
+completion timestamps and actual durations. Unmatched and inconsistent
+trip counts are reported separately. This is intentionally conservative:
+nearby timestamps or similar routes do not establish equivalence. The
+schema contains no route geometry and cannot independently verify adherence.
+
+`mae_gain_s` is the mean absolute-error difference (left minus right), so a
+positive result favors the right provider on the matched sample. Metrics
+are null when no valid pairs exist. With `--bootstrap-samples 1000`, the
+same 20-trip minimum and paired bootstrap limitations apply. Neither a
+small matched sample nor a confidence interval proves route-choice quality.
+The comparison is offline, reports aggregates only and never changes live
+ranking. Obtain data-use clearance before supplying external-provider
+observations.
