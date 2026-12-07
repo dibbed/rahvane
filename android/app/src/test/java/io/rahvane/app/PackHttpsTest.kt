@@ -1,9 +1,9 @@
 package io.rahvane.app
 
-import com.sun.net.httpserver.HttpsConfigurator
-import com.sun.net.httpserver.HttpsServer
 import java.io.File
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.util.concurrent.Executors
+import javax.net.ssl.SSLServerSocket
 import java.net.URI
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
@@ -49,34 +49,49 @@ class PackHttpsTest {
         }
         val bytes = ByteArray(24_000) { (it % 239).toByte() }
         val etag = "\"loopback-v1\""
-        val server = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.httpsConfigurator = HttpsConfigurator(tls)
-        server.createContext("/pack.zip") { exchange ->
-            try {
-                val range = exchange.requestHeaders.getFirst("Range")
-                val offset = range?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
-                val valid = exchange.requestHeaders.getFirst("Accept-Encoding") == "identity" &&
-                    (range == null || (offset in 1 until bytes.size &&
-                        range == "bytes=$offset-" && exchange.requestHeaders.getFirst("If-Range") == etag))
-                if (!valid) {
-                    exchange.sendResponseHeaders(400, -1)
-                } else {
-                    exchange.responseHeaders.set("ETag", etag)
-                    if (range != null) {
-                        exchange.responseHeaders.set("Content-Range", "bytes $offset-${bytes.lastIndex}/${bytes.size}")
+        val server = tls.serverSocketFactory.createServerSocket(0, 4,
+            InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+        server.soTimeout = 20_000
+        val executor = Executors.newSingleThreadExecutor()
+        val served = executor.submit {
+            repeat(2) {
+                server.accept().use { socket ->
+                    socket.soTimeout = 10_000
+                    val input = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    check(input.readLine() == "GET /pack.zip HTTP/1.1")
+                    val headers = mutableMapOf<String, String>()
+                    while (true) {
+                        val line = checkNotNull(input.readLine())
+                        if (line.isEmpty()) break
+                        headers[line.substringBefore(':').lowercase(java.util.Locale.ROOT)] = line.substringAfter(':').trim()
                     }
-                    exchange.sendResponseHeaders(if (range == null) 200 else 206, (bytes.size - offset).toLong())
-                    exchange.responseBody.use { it.write(bytes, offset, bytes.size - offset) }
+                    val range = headers["range"]
+                    val offset = range?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
+                    check(headers["accept-encoding"] == "identity")
+                    if (range != null) {
+                        check(offset in 1 until bytes.size && range == "bytes=$offset-" && headers["if-range"] == etag)
+                    }
+                    val status = if (range == null) "200 OK" else "206 Partial Content"
+                    val reply = buildString {
+                        append("HTTP/1.1 $status\r\nContent-Length: ${bytes.size - offset}\r\n")
+                        append("ETag: $etag\r\nConnection: close\r\n")
+                        if (range != null) append("Content-Range: bytes $offset-${bytes.lastIndex}/${bytes.size}\r\n")
+                        append("\r\n")
+                    }
+                    socket.getOutputStream().apply {
+                        write(reply.toByteArray(Charsets.US_ASCII))
+                        write(bytes, offset, bytes.size - offset)
+                        flush()
+                    }
                 }
-            } finally { exchange.close() }
+            }
         }
-        server.start()
         try {
             val store = PackDownload(folder.root.resolve("cache"), { Long.MAX_VALUE })
             val url = "https://maps.example.test/pack.zip"
             val open: (String, Long, String?) -> PackResponse = { source, offset, tag ->
                 openPackResponse(source, offset, tag) {
-                    (URI("https://127.0.0.1:${server.address.port}/pack.zip").toURL()
+                    (URI("https://127.0.0.1:${server.localPort}/pack.zip").toURL()
                         .openConnection() as HttpsURLConnection).apply {
                         sslSocketFactory = tls.socketFactory
                     }
@@ -93,6 +108,10 @@ class PackHttpsTest {
             }
             assertTrue(resumed.complete)
             assertEquals(bytes.size.toLong(), resumed.bytes)
-        } finally { server.stop(0) }
+            served.get(20, TimeUnit.SECONDS)
+        } finally {
+            server.close()
+            executor.shutdownNow()
+        }
     }
 }
