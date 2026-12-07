@@ -65,3 +65,32 @@ def test_cli_provider_comparison_remains_aggregate(tmp_path, monkeypatch, capsys
     assert result["average_eta_baseline"]["mae_s"] == 12.5
     assert result["lowest_eta_baseline"]["mae_s"] == 20
     assert result["paired_gain"] is None
+
+
+def test_cli_recent_window_is_explicit_and_aggregate(tmp_path, monkeypatch, capsys):
+    row = {
+        "trip_id": "opaque-training-fixture",
+        "provider": "valhalla",
+        "predicted_at": "2026-01-09T00:00:00Z",
+        "completed_at": "2026-01-09T00:02:00Z",
+        "predicted_s": 100,
+        "actual_s": 120,
+    }
+    path = tmp_path / "synthetic-recent.json"
+    path.write_text(json.dumps([
+        row, {**row, "trip_id": "opaque-holdout-fixture",
+              "predicted_at": "2026-01-11T00:00:00Z",
+              "completed_at": "2026-01-11T00:02:00Z"}
+    ]), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "evaluate_eta", "--input", str(path), "--cutoff", "2026-01-10T00:00:00Z",
+        "--min-train", "1", "--recent-days", "7",
+    ])
+    evaluate_eta.main()
+    output = capsys.readouterr().out
+    assert "opaque-" not in output
+    recent = json.loads(output)["providers"][0]["recent"]
+    assert recent["window_days"] == 7
+    assert recent["training_count"] == 1
+    assert recent["corrected"]["mae_s"] == 0
+    assert recent["mae_gain_vs_global_s"] == 0

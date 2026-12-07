@@ -24,6 +24,9 @@ Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Va
 ```
 
 Set distance_penalty_s_per_km in the request to apply an optional distance preference. Ranking exposes the component costs; identical coordinate sequences are grouped without deleting provider estimates. The default score is reported ETA, not a calibrated prediction.
+The ranking also reports a selection reason and the equivalent-second margin
+to the runner-up (null if unavailable). A tie is resolved by input order.
+This margin is not a confidence interval or a guarantee of route quality.
 
 Set `compare_geometry: true` to include pairwise geometry comparison in the response. The default is off. Each pair reports a sampled discrete Fréchet distance (metres), sample counts and spacing, and signed ETA and distance differences (right minus left). Sampling targets 50 m spacing with at most 128 points per route; long routes have coarser spacing. Comparison is skipped when there are fewer than two candidates, more than six candidates, more than 20,000 total geometry vertices, or a zero-length geometry.
 

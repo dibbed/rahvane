@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import ceil, sqrt
 from random import Random
 from statistics import mean, median
@@ -45,6 +45,15 @@ class PairedGain(BaseModel):
     upper_s: float
 
 
+class RecentEvaluation(BaseModel):
+    window_days: int
+    training_count: int
+    bias_s: float | None
+    corrected: ErrorMetrics | None
+    mae_gain_vs_global_s: float | None
+    paired_gain_vs_global: PairedGain | None
+
+
 class ProviderEvaluation(BaseModel):
     provider: str
     training_count: int
@@ -53,6 +62,7 @@ class ProviderEvaluation(BaseModel):
     baseline: ErrorMetrics | None
     corrected: ErrorMetrics | None
     paired_gain: PairedGain | None = None
+    recent: RecentEvaluation | None = None
 
 
 class ProviderComparison(BaseModel):
@@ -150,12 +160,15 @@ def compare_provider_holdouts(
 
 def evaluate(
     observations: list[Observation], cutoff: datetime, min_train: int = 20, *,
-    bootstrap_samples: int = 0, compare_providers: tuple[str, str] | None = None
+    bootstrap_samples: int = 0, compare_providers: tuple[str, str] | None = None,
+    recent_days: int | None = None,
 ) -> EvaluationReport:
     if len(observations) > MAX_OBSERVATIONS:
         raise ValueError("Too many observations")
     if type(bootstrap_samples) is not int or (bootstrap_samples != 0 and not 200 <= bootstrap_samples <= 2000):
         raise ValueError("Bootstrap samples must be zero or between 200 and 2000")
+    if recent_days is not None and (type(recent_days) is not int or not 1 <= recent_days <= 365):
+        raise ValueError("Recent training window must be between 1 and 365 days")
     if cutoff.utcoffset() is None:
         raise ValueError("Cutoff must be timezone-aware")
     if min_train < 1:
@@ -200,12 +213,37 @@ def evaluate(
         bias = None
         corrected = None
         gain = None
+        corrected_errors: list[float] = []
         baseline_errors = [row.actual_s - row.predicted_s for row in test]
         if len(train) >= min_train:
             bias = median(row.actual_s - row.predicted_s for row in train)
             corrected_errors = [row.actual_s - max(1.0, row.predicted_s + bias) for row in test]
             corrected = error_metrics(corrected_errors)
             gain = paired_gain(baseline_errors, corrected_errors, bootstrap_samples)
+        recent = None
+        if recent_days is not None:
+            recent_train = [
+                row for row in train if cutoff - row.completed_at <= timedelta(days=recent_days)
+            ]
+            recent_bias = None
+            recent_metrics = None
+            recent_gain = None
+            recent_interval = None
+            if len(recent_train) >= min_train:
+                recent_bias = median(row.actual_s - row.predicted_s for row in recent_train)
+                recent_errors = [row.actual_s - max(1.0, row.predicted_s + recent_bias) for row in test]
+                recent_metrics = error_metrics(recent_errors)
+                if recent_metrics is not None and corrected is not None:
+                    recent_gain = corrected.mae_s - recent_metrics.mae_s
+                    recent_interval = paired_gain(corrected_errors, recent_errors, bootstrap_samples)
+            recent = RecentEvaluation(
+                window_days=recent_days,
+                training_count=len(recent_train),
+                bias_s=recent_bias,
+                corrected=recent_metrics,
+                mae_gain_vs_global_s=recent_gain,
+                paired_gain_vs_global=recent_interval,
+            )
         results.append(
             ProviderEvaluation(
                 provider=provider,
@@ -215,6 +253,7 @@ def evaluate(
                 baseline=error_metrics(baseline_errors),
                 corrected=corrected,
                 paired_gain=gain,
+                recent=recent,
             )
         )
     return EvaluationReport(

@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { fetchRoutes, parsePoint, RouteError, type Point, type RouteResult } from "./api";
+import { fetchRoutes, parsePoint, RouteError, type Point, type RouteResult, type SelectionReason } from "./api";
 import { RouteMap } from "./RouteMap";
 import { PlaceSearch } from "./PlaceSearch";
 import "./style.css";
@@ -11,6 +11,13 @@ const formatDuration = (seconds: number) => seconds >= 60 ? fa.format(seconds / 
 const statusNames: Record<string, string> = {
   ok: "در دسترس", timeout: "پایان مهلت پاسخ", rate_limited: "محدودیت درخواست",
   unavailable: "خارج از دسترس", invalid_response: "پاسخ نامعتبر", no_route: "مسیر یافت نشد",
+};
+
+const selectionReasons: Record<SelectionReason, string> = {
+  only_candidate: "تنها مسیر دریافت‌شده",
+  input_order_tiebreak: "هزینه‌ها برابر بودند؛ انتخاب به ترتیب ورودی",
+  distance_preference_tradeoff: "ترجیح فاصله کمتر با در نظر گرفتن زمان",
+  lowest_cost: "کمترین هزینه مقایسه",
 };
 
 function App() {
@@ -133,6 +140,9 @@ function App() {
         <div className="section-title"><h2>مسیرهای پیشنهادی</h2>{result && <span>{integer.format(result.routes.length)} مسیر</span>}</div>
         {!result && <p className="empty">{pending ? "در حال دریافت اطلاعات از موتور مسیریابی…" : "مسیرها بعد از دریافت پاسخ واقعی نمایش داده می‌شوند."}</p>}
         {result && <>
+          {result.ranking.selection && <p className="muted notice" data-testid="selection-reason">
+            دلیل پیشنهاد موتور: {selectionReasons[result.ranking.selection.reason]}
+          </p>}
           <div className="route-list">
             {result.ranking.scores.map((score, order) => {
               const route = result.routes[score.route_index];

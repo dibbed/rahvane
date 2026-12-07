@@ -10,10 +10,17 @@ export type Route = {
 };
 export type ProviderStatus = { provider: string; status: string; latency_ms: number };
 export type Score = { route_index: number; reported_eta_s: number; distance_penalty_s: number; cost_s: number };
+export type SelectionReason = "only_candidate" | "input_order_tiebreak" | "distance_preference_tradeoff" | "lowest_cost";
+export type RouteSelection = {
+  route_index: number;
+  runner_up_index: number | null;
+  cost_margin_s: number | null;
+  reason: SelectionReason;
+};
 export type RouteResult = {
   routes: Route[];
   providers: ProviderStatus[];
-  ranking: { scores: Score[] };
+  ranking: { scores: Score[]; selection?: RouteSelection | null };
 };
 
 export function parsePoint(text: string): Point | null {
@@ -53,7 +60,24 @@ function validResult(value: unknown): value is RouteResult {
       score.route_index >= 0 && score.route_index < result.routes.length &&
       positive(score.reported_eta_s) && positive(score.cost_s) &&
       typeof score.distance_penalty_s === "number" && Number.isFinite(score.distance_penalty_s) &&
-      score.distance_penalty_s >= 0);
+      score.distance_penalty_s >= 0) &&
+    validSelection(result.ranking.selection, result.ranking.scores);
+}
+
+function validSelection(selection: RouteSelection | null | undefined, scores: Score[]): boolean {
+  // Older alpha servers do not return a selection explanation.
+  if (selection == null) return true;
+  if (selection.route_index !== scores[0].route_index) return false;
+  const winner = scores[0];
+  const next = scores[1];
+  if (!next) return selection.reason === "only_candidate" &&
+    selection.runner_up_index === null && selection.cost_margin_s === null;
+  const reason = winner.cost_s === next.cost_s ? "input_order_tiebreak" :
+    scores.some((score) => score.reported_eta_s < winner.reported_eta_s) ?
+      "distance_preference_tradeoff" : "lowest_cost";
+  return selection.reason === reason && selection.runner_up_index === next.route_index &&
+    selection.cost_margin_s === next.cost_s - winner.cost_s &&
+    selection.cost_margin_s >= 0;
 }
 
 export class RouteError extends Error {

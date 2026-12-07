@@ -109,3 +109,22 @@ metrics are calculated on these per-trip predictions, not by averaging
 aggregate errors. Both are null when no valid pairs exist. These baselines
 refer to predictions for the same driven route, not a choice between different
 routes. Neither is used in live ranking.
+
+## Recent-window comparison
+
+Pass `--recent-days 30` to compare a median residual estimated from a fixed
+recent training window against the all-history median. The window ends at
+the cutoff and includes only already completed training trips; holdout trips
+never update either estimate. The window is explicit (1 to 365 days), not
+automatically selected or tuned using the holdout. Each provider must meet
+the same minimum training count within the window, or the recent bias and
+metrics are null.
+
+Both corrections are evaluated on identical holdout trips.
+`mae_gain_vs_global_s` is global-correction MAE minus recent-correction MAE.
+A positive gain favours the recent window on that sample. Optional paired
+bootstrap estimates use the same sample minimum and limitations as above.
+These are experimental aggregate diagnostics, not provider trust scores or
+live prediction intervals. A recent window can perform worse or have too
+little data; it does not change any live route ranking. Use a further unseen
+test period if a window is selected after comparing multiple experiments.

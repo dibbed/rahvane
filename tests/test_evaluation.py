@@ -258,3 +258,77 @@ def test_shared_eta_baselines_are_null_without_comparable_trips():
     ).provider_comparison
     assert result.average_eta_baseline is None
     assert result.lowest_eta_baseline is None
+
+
+def test_recent_training_window_is_frozen_at_cutoff_and_compares_same_holdout():
+    rows = [
+        observation("old-a", -90, 100, 200),
+        observation("old-b", -89, 100, 200),
+        observation("old-c", -88, 100, 200),
+        observation("recent-a", -2, 100, 120),
+        observation("recent-b", -1, 100, 120),
+        observation("test-a", 1, 100, 130),
+        observation("test-b", 2, 100, 130),
+    ]
+    result = evaluation.evaluate(rows, CUTOFF, 2, recent_days=7).providers[0]
+    assert result.bias_s == 100
+    assert result.recent.training_count == 2
+    assert result.recent.bias_s == 20
+    assert result.recent.corrected.mae_s == 10
+    assert result.recent.corrected.count == result.corrected.count == 2
+    assert result.recent.mae_gain_vs_global_s == 60
+    assert result.recent.paired_gain_vs_global is None
+
+
+def test_recent_training_window_omits_estimates_if_data_insufficient():
+    rows = [observation("old", -90, 100, 120), observation("test", 1, 100, 130)]
+    result = evaluation.evaluate(rows, CUTOFF, 1, recent_days=7).providers[0]
+    assert result.recent.training_count == 0
+    assert result.recent.bias_s is None
+    assert result.recent.corrected is None
+    assert result.recent.mae_gain_vs_global_s is None
+    assert result.recent.paired_gain_vs_global is None
+    assert evaluation.evaluate(rows, CUTOFF, 1).providers[0].recent is None
+
+
+@pytest.mark.parametrize("days", [0, -1, 366, True, 1.5])
+def test_recent_training_window_is_bounded(days):
+    with pytest.raises(ValueError):
+        evaluation.evaluate([], CUTOFF, recent_days=days)
+
+
+def test_recent_window_does_not_pool_providers_or_learn_from_holdout():
+    rows = [
+        observation("a", -1, 100, 120),
+        observation("b", -1, 100, 90, "other"),
+        observation("c", 1, 100, 900),
+        observation("d", 1, 100, 900, "other"),
+    ]
+    result = evaluation.evaluate(rows, CUTOFF, 1, recent_days=7)
+    assert {r.provider: r.recent.bias_s for r in result.providers} == {"valhalla": 20, "other": -10}
+
+
+def test_recent_window_paired_gain_reports_deterioration():
+    rows = [
+        observation("old-a", -90, 100, 120),
+        observation("old-b", -89, 100, 120),
+        observation("old-c", -88, 100, 120),
+        observation("recent-a", -2, 100, 180),
+        observation("recent-b", -1, 100, 180),
+    ] + [observation(f"test-{i}", i + 1, 100, 120) for i in range(20)]
+    recent = evaluation.evaluate(
+        rows, CUTOFF, 2, recent_days=7, bootstrap_samples=200
+    ).providers[0].recent
+    assert recent.mae_gain_vs_global_s == -60
+    assert recent.paired_gain_vs_global.count == 20
+    assert recent.paired_gain_vs_global.mean_s == -60
+    assert recent.paired_gain_vs_global.lower_s == -60
+    assert recent.paired_gain_vs_global.upper_s == -60
+
+
+def test_recent_window_training_only_has_no_holdout_metrics():
+    row = observation("a", -1, 100, 120)
+    recent = evaluation.evaluate([row], CUTOFF, 1, recent_days=7).providers[0].recent
+    assert recent.bias_s == 20
+    assert recent.corrected is None
+    assert recent.mae_gain_vs_global_s is None

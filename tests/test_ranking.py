@@ -39,3 +39,33 @@ def test_exact_geometry_groups_preserve_sources_and_direction():
     result = rank_routes(routes, 0)
     assert result.identical_geometry_groups == [[0, 1]]
     assert len(result.scores) == 4
+
+
+def test_selection_explains_distance_tradeoff():
+    ranking = rank_routes([route("first", 120, 2000), route("second", 110, 3000)], 20)
+    assert ranking.selection.route_index == 0
+    assert ranking.selection.runner_up_index == 1
+    assert ranking.selection.cost_margin_s == 10
+    assert ranking.selection.reason == "distance_preference_tradeoff"
+
+
+def test_selection_explains_equal_cost_without_confidence_claim():
+    ranking = rank_routes([route("first", 120, 2000), route("second", 120, 2000)], 0)
+    assert ranking.selection.reason == "input_order_tiebreak"
+    assert ranking.selection.cost_margin_s == 0
+    assert ranking.selection.route_index == 0
+
+
+def test_selection_handles_single_and_no_candidates():
+    single = rank_routes([route("first", 120, 2000)], 0).selection
+    assert single.reason == "only_candidate"
+    assert single.runner_up_index is None
+    assert single.cost_margin_s is None
+    assert rank_routes([], 0).selection is None
+
+
+def test_selection_explains_lowest_reported_eta():
+    ranking = rank_routes([route("first", 120, 2000), route("second", 110, 3000)], 0)
+    assert ranking.selection.route_index == 1
+    assert ranking.selection.reason == "lowest_cost"
+    assert ranking.selection.cost_margin_s == 10

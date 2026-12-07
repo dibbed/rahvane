@@ -191,3 +191,32 @@ test("sends a reference point only when proximity search is selected", async ({ 
   await expect(page.locator(".search-message")).toContainText("نتیجه‌ای پیدا نشد");
   expect(submitted).toEqual([undefined, { lat: 36.84, lon: 54.43 }]);
 });
+
+test("shows the reason for the recommended route without implying measured accuracy", async ({ page }) => {
+  await page.route("**/v1/routes", (route) => route.fulfill({ json: {
+    ...result,
+    ranking: { ...result.ranking, selection: {
+      route_index: 0, runner_up_index: 1, cost_margin_s: 64, reason: "lowest_cost",
+    } },
+  } }));
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.getByTestId("selection-reason")).toContainText("کمترین هزینه");
+  await page.locator(".route-card").last().click();
+  await expect(page.getByTestId("selection-reason")).toContainText("کمترین هزینه");
+});
+
+test("rejects a selection explanation that contradicts the reported scores", async ({ page }) => {
+  await page.route("**/v1/routes", (route) => route.fulfill({ json: {
+    ...result,
+    ranking: { ...result.ranking, selection: {
+      route_index: 1, runner_up_index: 0, cost_margin_s: 64, reason: "lowest_cost",
+    } },
+  } }));
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator(".route-card")).toHaveCount(0);
+});
