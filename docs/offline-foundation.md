@@ -40,9 +40,10 @@ installation and native Aliabad routing. Public archives of those exact
 verified builds are distributed under ODbL 1.0; catalog sequence 2
 preserves the older map and adds Aliabad. The stable development endpoint
 publishes the same signed bytes as the immutable versioned catalog.
-The next acceptance checks exercise real public HTTPS pause/resume from
-Android and the independent release-key build boundary. They must pass
-before the expanded milestone is marked verified.
+At commit eec9d03 (run 47877946429), all five cloud jobs passed, including
+the public Android HTTPS pause/resume test, four disconnected app tests,
+and the independent release-key build boundary. The development milestone
+is accepted for these two bounded regions, not production navigation.
 
 Production key custody and recovery, release APK signing, physical-device
 checks and wider geographic coverage remain separate gates. The Docker

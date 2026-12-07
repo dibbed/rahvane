@@ -201,6 +201,10 @@ class PlannerTest {
             }
             preview.assertTextContains("شروع آزمایشی پایش محلی GPS")
             preview.performClick().assertTextContains("توقف پایش محلی GPS")
+            rule.onNodeWithTag("gps-pause").performScrollTo().performClick()
+            preview.performScrollTo().assertTextContains("ادامه پایش محلی GPS")
+            rule.onNodeWithTag("route-progress").assertDoesNotExist()
+            preview.performClick().assertTextContains("توقف پایش محلی GPS")
             val scenario = rule.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)

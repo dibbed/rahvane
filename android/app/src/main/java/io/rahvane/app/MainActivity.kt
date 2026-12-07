@@ -77,11 +77,16 @@ class MainActivity : ComponentActivity() {
     private var gpsStatus by mutableStateOf("")
     private var locationRequest: CancellationSignal? = null
     private val gpsPreview = ForegroundSession<Location?>()
-    private var previewMonitor: RouteMonitor? = null
-    private var previewActive by mutableStateOf(false)
+    private val navigationSession = NavigationSession()
+    private var navigation by mutableStateOf(navigationSession.snapshot)
+    private val previewActive get() = navigation.phase == NavigationPhase.RUNNING
+    private val progressEstimate get() = navigation.progress
+    private val pendingReroute get() = navigation.pending
     private var previewStatus by mutableStateOf("")
-    private var progressEstimate by mutableStateOf<ProgressEstimate?>(null)
-    private var pendingReroute by mutableStateOf<Pair<Route, GpsFix>?>(null)
+
+    private fun publishNavigation() {
+        navigation = navigationSession.snapshot
+    }
     private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
     private var transferPause: AtomicBoolean? = null
@@ -191,10 +196,17 @@ class MainActivity : ComponentActivity() {
             previewStatus = "خط این مسیر برای پایش آزمایشی مناسب نیست."
             return
         }
-        val monitor = RouteMonitor(shape)
-        val progress = runCatching { RouteProgress(route) }.getOrNull()
-        val reroute = OneShotRerouteGate(autoReroute)
-        previewMonitor = monitor
+        try {
+            val now = SystemClock.elapsedRealtime()
+            if (!navigationSession.resume(route, now)) {
+                navigationSession.start(route, now, autoReroute)
+            }
+            publishNavigation()
+        } catch (_: IllegalArgumentException) {
+            stopGpsPreview()
+            previewStatus = "مسیر برای پایش آزمایشی معتبر نیست."
+            return
+        }
         previewStatus = "در انتظار نمونهٔ تازه GPS"
         try {
             gpsPreview.start(register = { accept ->
@@ -219,27 +231,29 @@ class MainActivity : ComponentActivity() {
                     ) previewFixDeadlineNs(location.elapsedRealtimeNanos, nowNs, location.accuracy) else null
                     previewFreshUntilNs = deadline ?: 0L
                     if (deadline == null) {
-                        monitor.resetEvidence()
-                        progressEstimate = null
+                        navigationSession.invalidate()
+                        publishNavigation()
                         previewStatus = "نمونه برای پایش قابل استفاده نیست."
                     } else {
                         val sample = GpsFix(Coordinate(location.latitude, location.longitude),
                             location.accuracy.toDouble(), location.elapsedRealtimeNanos / 1_000_000L)
                         val nowMs = nowNs / 1_000_000L
-                        val status = monitor.update(sample, nowMs)
-                        progressEstimate = progress?.estimate(sample, nowMs, status)
-                        if (reroute.accept(status, sample, nowMs, activityResumed)) {
-                            pendingReroute = route to sample
-                        }
-                        previewStatus = when (status) {
-                            RouteStatus.NEAR_ROUTE -> "نزدیک خط مسیر؛ خیابان تأیید نشده."
-                            RouteStatus.UNCERTAIN -> "موقعیت نسبت به مسیر نامطمئن است."
-                            RouteStatus.OFF_ROUTE -> "احتمال فاصله گرفتن از خط مسیر."
+                        navigationSession.update(sample, nowMs)
+                        publishNavigation()
+                        if (navigation.phase == NavigationPhase.ARRIVED) {
+                            gpsPreview.stop()
+                            previewFreshUntilNs = 0L
+                            previewStatus = "نزدیک پایان خط مسیر هستید؛ رسیدن به مقصد را خودتان بررسی کنید."
+                        } else {
+                            previewStatus = when (navigation.status) {
+                                RouteStatus.NEAR_ROUTE -> "نزدیک خط مسیر؛ خیابان تأیید نشده."
+                                RouteStatus.UNCERTAIN -> "موقعیت نسبت به مسیر نامطمئن است."
+                                RouteStatus.OFF_ROUTE -> "احتمال فاصله گرفتن از خط مسیر."
+                            }
                         }
                     }
                 }
             }
-            previewActive = gpsPreview.isActive
         } catch (_: SecurityException) {
             stopGpsPreview()
             previewStatus = "مجوز GPS در دسترس نیست."
@@ -251,13 +265,20 @@ class MainActivity : ComponentActivity() {
 
     private fun stopGpsPreview() {
         stopSpeechPreview()
-        previewActive = false
+        gpsPreview.stop()
+        navigationSession.stop()
+        publishNavigation()
         previewStatus = ""
         previewFreshUntilNs = 0L
-        previewMonitor = null
-        progressEstimate = null
-        pendingReroute = null
+    }
+
+    private fun pauseGpsPreview() {
+        stopSpeechPreview()
         gpsPreview.stop()
+        navigationSession.pause()
+        publishNavigation()
+        previewFreshUntilNs = 0L
+        previewStatus = "پایش متوقف موقت است؛ موقعیت ثبت نمی‌شود."
     }
 
     private fun requestLocation() {
@@ -465,7 +486,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(plan, selected) {
-            if (gpsPreview.isActive) stopGpsPreview()
+            if (navigation.phase != NavigationPhase.IDLE) stopGpsPreview()
             stopSpeechPreview()
         }
         LaunchedEffect(previewFreshUntilNs) {
@@ -474,9 +495,8 @@ class MainActivity : ComponentActivity() {
                 val remainingNs = (deadline - SystemClock.elapsedRealtimeNanos()).coerceAtLeast(0L)
                 delay(remainingNs / 1_000_000L + 1L)
                 if (gpsPreview.isActive && previewFreshUntilNs == deadline) {
-                    previewMonitor?.resetEvidence()
-                    progressEstimate = null
-                    pendingReroute = null
+                    navigationSession.invalidate()
+                    publishNavigation()
                     previewStatus = "آخرین نمونه دیگر تازه نیست."
                     previewFreshUntilNs = 0L
                 }
@@ -571,7 +591,8 @@ class MainActivity : ComponentActivity() {
                 plan?.routes?.getOrNull(selected) !== oldRoute || endpoint == null ||
                 !freshFix(sample, now) || activeRegion?.contains(sample.point) != true ||
                 activeRegion?.contains(endpoint) != true || sample.point == endpoint) {
-                pendingReroute = null
+                navigationSession.discardReroute()
+                publishNavigation()
                 return@LaunchedEffect
             }
             // One automatic local recalculation, then require another explicit preview start.
@@ -1097,7 +1118,7 @@ class MainActivity : ComponentActivity() {
                                         if (BuildConfig.GPS_PREVIEW) {
                                             if (useOffline) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Checkbox(checked = autoReroute, enabled = !previewActive && !busy,
+                                                    Checkbox(checked = autoReroute, enabled = navigation.phase !in listOf(NavigationPhase.RUNNING, NavigationPhase.PAUSED) && !busy,
                                                         onCheckedChange = { autoReroute = it }, modifier = Modifier.testTag("auto-reroute"))
                                                     Text("یک مسیریابی مجدد خودکار آفلاین در هر پایش", modifier = Modifier.weight(1f))
                                                 }
@@ -1110,7 +1131,18 @@ class MainActivity : ComponentActivity() {
                                                     else startGpsPreview(result.routes[selected], batterySaver, useOffline && autoReroute)
                                                 },
                                             ) {
-                                                Text(if (previewActive) "توقف پایش محلی GPS" else "شروع آزمایشی پایش محلی GPS")
+                                                Text(when (navigation.phase) {
+                                                    NavigationPhase.RUNNING -> "توقف پایش محلی GPS"
+                                                    NavigationPhase.PAUSED -> "ادامه پایش محلی GPS"
+                                                    else -> "شروع آزمایشی پایش محلی GPS"
+                                                })
+                                            }
+                                            if (navigation.phase == NavigationPhase.RUNNING) {
+                                                TextButton(onClick = ::pauseGpsPreview, enabled = !busy,
+                                                    modifier = Modifier.testTag("gps-pause")) { Text("توقف موقت پایش") }
+                                            } else if (navigation.phase == NavigationPhase.PAUSED) {
+                                                TextButton(onClick = ::stopGpsPreview, enabled = !busy,
+                                                    modifier = Modifier.testTag("gps-end")) { Text("پایان پایش") }
                                             }
                                             if (previewStatus.isNotEmpty()) Text(previewStatus)
                                             progressEstimate?.let { estimate ->

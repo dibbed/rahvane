@@ -1,0 +1,31 @@
+# Foreground navigation session
+
+The existing experimental planner now owns a single session for one selected
+route. The session holds the route identity, progress, proximity status and
+pending one-shot reroute. The activity still owns GPS registration and
+permission checks.
+
+- Idle starts a new session only on an explicit user action.
+- Running accepts fresh, ordered GPS fixes after the start time.
+- Paused unregisters GPS and drops progress, arrival and reroute evidence.
+  Resume requires the same route instance and fresh fixes; it does not
+  rearm a previously consumed automatic reroute.
+- Arrived is a candidate for reaching the end of the snapped route shape,
+  not confirmation of the driven road or actual requested destination.
+  Three reliable near-end fixes spanning at least six seconds and within
+  40 metres including reported accuracy retire the GPS registration.
+- Ending, changing the selected route, or leaving the foreground clears
+  the session. Nothing is persisted or resumed after process death.
+
+One-shot local rerouting remains deliberately limited to the existing
+consent and coverage checks. Continuous rerouting, segment-based ETA,
+graph matching, spoken live turns and background navigation are later
+phases. The proximity and arrival thresholds are provisional, not validated
+against physical trips.
+
+## Acceptance
+
+Unit tests exercise pause/resume, retired fixes, arrival evidence, loop
+ambiguity and reroute consent. The live emulator planner test exercises
+pause/resume and foreground retirement. Mock GPS is still rejected in
+the actual application; synthetic core tests are not field validation.
