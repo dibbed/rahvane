@@ -70,3 +70,9 @@ The pinned Gorgan synthetic replay uses target-samples 20; Monaco uses 24.
 These are fixed fixture-specific strides, not adaptive map matching parameters.
 A Gorgan stride of 24 exceeded the 15-second allowed sample interval on the
 qualified route. The API validation rules remain unchanged.
+
+Linux process reports record kernel high-water RSS and cumulative CPU
+time for the engine and Uvicorn processes. CPU deltas cover the HTTP and
+browser stage, while peak RSS covers the process lifetime. Measurements
+exclude the browser, build tools and in-process benchmark clients. They
+are not whole-machine memory measurements or production capacity.

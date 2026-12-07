@@ -1,7 +1,7 @@
 name: Cloud integration
 on:
   push:
-    branches: [feature/cloud-integration, feature/android-planner-experience]
+    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails]
   pull_request:
     branches: [main, development]
     paths:

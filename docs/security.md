@@ -41,3 +41,11 @@ file SHA-256 prefix, which triggered generic-api-key in commit a1cd91b.
 The obsolete download cache was removed after adopting small attributed test fixtures. The exact historical fingerprint
 is ignored because it is a verified public checksum prefix, not a credential.
 No rule or path is disabled.
+
+The container smoke test also uses a read-only root filesystem, a bounded
+noexec temporary filesystem, dropped Linux capabilities, no-new-privileges,
+and limits of one CPU, 256 MiB and 64 processes. It verifies the effective
+process restrictions and a read-only application directory. These are
+local test limits, not recommended production sizing or fixes for package
+CVEs. An operator enabling timing storage must mount a private writable
+data directory explicitly.

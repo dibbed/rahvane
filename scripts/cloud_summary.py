@@ -34,6 +34,18 @@ def summary(root: Path) -> str:
             lines.append(f"- {name}: {len(cases)} tests, {failed} failed/errors, {skipped} skipped")
         else:
             lines.append(f"- {name}: report not produced")
+    before, after = root / "resources-before.json", root / "resources-after.json"
+    if all(path.is_file() and path.stat().st_size for path in (before, after)):
+        initial = json.loads(before.read_text(encoding="utf-8"))
+        final = json.loads(after.read_text(encoding="utf-8"))
+        lines += ["", "| Process | Peak RSS (MiB) | CPU seconds during HTTP/browser stage |",
+                  "| --- | ---: | ---: |"]
+        for process in ("valhalla", "api"):
+            peak = final[process]["peak_rss_kib"] / 1024
+            cpu = final[process]["cpu_seconds"] - initial[process]["cpu_seconds"]
+            if cpu < 0:
+                raise ValueError("Process CPU counter went backwards")
+            lines.append(f"| {process} | {peak:.2f} | {cpu:.3f} |")
     lines += ["", "No live traffic, commercial providers or real-trip accuracy claims.", ""]
     return "\n".join(lines)
 

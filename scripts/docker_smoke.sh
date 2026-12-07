@@ -17,11 +17,17 @@ chmod 644 "$tmp/roads.geojson"
 
 docker build --pull --tag rahvane-smoke .
 container=$(docker run --detach --publish 127.0.0.1::8000 \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
+  --cap-drop=ALL --security-opt=no-new-privileges:true \
+  --pids-limit=64 --memory=256m --cpus=1 \
   --env "RAHVANE_ACCESS_TOKEN=$fixture_token" \
   --env RAHVANE_ROADS_PATH=/maps/roads.geojson \
   --mount "type=bind,source=$tmp/roads.geojson,target=/maps/roads.geojson,readonly" \
   rahvane-smoke)
 test "$(docker exec "$container" id -u)" = 10001
+test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container")" = true
+docker exec "$container" sh -c 'grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/1/status && grep -Eq "^CapEff:[[:space:]]+0+$" /proc/1/status'
+docker exec "$container" sh -c '! touch /app/should-not-write 2>/dev/null'
 docker exec "$container" sh -c '! command -v uv >/dev/null 2>&1'
 docker exec "$container" /app/.venv/bin/python -c '
 import sqlite3
