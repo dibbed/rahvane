@@ -6,6 +6,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -124,15 +125,23 @@ class MainActivity : ComponentActivity() {
             manager.getCurrentLocation(provider, signal, mainExecutor) { location: Location? ->
                 if (locationRequest !== signal) return@getCurrentLocation
                 locationRequest = null
-                if (location == null || !location.hasAccuracy() || location.accuracy > 100) {
-                    gpsStatus = "موقعیت با دقت کافی دریافت نشد."
+                val point = location?.takeIf { it.hasAccuracy() }?.let {
+                    originFromFix(it.latitude, it.longitude, it.accuracy,
+                        it.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())
+                }
+                if (point == null || location == null) {
+                    gpsStatus = "موقعیت تازه با دقت کافی دریافت نشد."
                 } else {
-                    gpsResult = Coordinate(location.latitude, location.longitude)
+                    gpsResult = point
                     gpsStatus = "دقت تقریبی: " + location.accuracy.toInt() + " متر"
                 }
             }
         } catch (_: SecurityException) {
+            locationRequest = null
             gpsStatus = "دسترسی به موقعیت ممکن نیست."
+        } catch (_: IllegalArgumentException) {
+            locationRequest = null
+            gpsStatus = "موقعیت‌یابی در دسترس نیست."
         }
     }
 
