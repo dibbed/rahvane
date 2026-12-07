@@ -6,6 +6,9 @@ plugins {
 val offlineFixture = providers.environmentVariable("RAHVANE_OFFLINE_FIXTURE").orNull
 
 android {
+    listOf("test", "androidTest").forEach { testSourceSet ->
+        sourceSets.named(testSourceSet) { java.srcDir("src/gpsTest/java") }
+    }
     if (offlineFixture != null) {
         sourceSets.named("androidTest") {
             java.srcDir("src/offlineAndroidTest/java")
