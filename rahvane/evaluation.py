@@ -1,12 +1,15 @@
 from collections import defaultdict
 from datetime import datetime
 from math import ceil, sqrt
+from random import Random
 from statistics import mean, median
 from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 Duration = Annotated[float, Field(gt=0, le=604800, strict=True)]
+MAX_OBSERVATIONS = 10_000
+MIN_BOOTSTRAP_HOLDOUT = 20
 
 
 class Observation(BaseModel):
@@ -34,6 +37,14 @@ class ErrorMetrics(BaseModel):
     p90_absolute_error_s: float
 
 
+class PairedGain(BaseModel):
+    count: int
+    samples: int
+    mean_s: float
+    lower_s: float
+    upper_s: float
+
+
 class ProviderEvaluation(BaseModel):
     provider: str
     training_count: int
@@ -41,6 +52,7 @@ class ProviderEvaluation(BaseModel):
     bias_s: float | None
     baseline: ErrorMetrics | None
     corrected: ErrorMetrics | None
+    paired_gain: PairedGain | None = None
 
 
 class EvaluationReport(BaseModel):
@@ -64,9 +76,31 @@ def error_metrics(errors: list[float]) -> ErrorMetrics | None:
     )
 
 
+def paired_gain(errors: list[float], corrected: list[float], samples: int) -> PairedGain | None:
+    if samples == 0 or len(errors) < MIN_BOOTSTRAP_HOLDOUT:
+        return None
+    gains = [abs(a) - abs(b) for a, b in zip(errors, corrected, strict=True)]
+    count = len(gains)
+    rng = Random(0)
+    estimates = sorted(
+        sum(gains[rng.randrange(count)] for _ in range(count)) / count
+        for _ in range(samples)
+    )
+    return PairedGain(
+        count=count, samples=samples, mean_s=mean(gains),
+        lower_s=estimates[ceil(0.025 * samples) - 1],
+        upper_s=estimates[ceil(0.975 * samples) - 1],
+    )
+
+
 def evaluate(
-    observations: list[Observation], cutoff: datetime, min_train: int = 20
+    observations: list[Observation], cutoff: datetime, min_train: int = 20, *,
+    bootstrap_samples: int = 0
 ) -> EvaluationReport:
+    if len(observations) > MAX_OBSERVATIONS:
+        raise ValueError("Too many observations")
+    if type(bootstrap_samples) is not int or (bootstrap_samples != 0 and not 200 <= bootstrap_samples <= 2000):
+        raise ValueError("Bootstrap samples must be zero or between 200 and 2000")
     if cutoff.utcoffset() is None:
         raise ValueError("Cutoff must be timezone-aware")
     if min_train < 1:
@@ -103,19 +137,22 @@ def evaluate(
         test = holdout[provider]
         bias = None
         corrected = None
+        gain = None
+        baseline_errors = [row.actual_s - row.predicted_s for row in test]
         if len(train) >= min_train:
             bias = median(row.actual_s - row.predicted_s for row in train)
-            corrected = error_metrics([
-                row.actual_s - max(1.0, row.predicted_s + bias) for row in test
-            ])
+            corrected_errors = [row.actual_s - max(1.0, row.predicted_s + bias) for row in test]
+            corrected = error_metrics(corrected_errors)
+            gain = paired_gain(baseline_errors, corrected_errors, bootstrap_samples)
         results.append(
             ProviderEvaluation(
                 provider=provider,
                 training_count=len(train),
                 holdout_count=len(test),
                 bias_s=bias,
-                baseline=error_metrics([row.actual_s - row.predicted_s for row in test]),
+                baseline=error_metrics(baseline_errors),
                 corrected=corrected,
+                paired_gain=gain,
             )
         )
     return EvaluationReport(
