@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import org.maplibre.android.maps.MapView
 import kotlin.math.abs
 import androidx.test.platform.io.PlatformTestStorageRegistry
@@ -60,6 +61,32 @@ class PlannerTest {
             // A lone origin marker must not count as a visible route line.
             return count >= 150 && maxX - minX + maxY - minY >= 50
         } finally { bitmap.recycle() }
+    }
+
+    // A CI emulator's background launcher can show an ANR over an otherwise rendered route.
+    // Recover only from that exact system dialog, not from Rahvane or any other app error.
+    private fun dismissLauncherAnr(): Boolean {
+        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != "android") return false
+        val title = root.findAccessibilityNodeInfosByText("Pixel Launcher").any {
+            it.text?.toString() == "Pixel Launcher isn't responding"
+        }
+        if (!title) return false
+        val button = root.findAccessibilityNodeInfosByText("Close app").firstOrNull {
+            it.text?.toString() == "Close app" && it.packageName?.toString() == "android"
+        } ?: return false
+        capture("planner-launcher-anr.png")
+        var target: AccessibilityNodeInfo? = button
+        repeat(3) {
+            val node = target ?: return false
+            if (node.packageName?.toString() != "android") return false
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                android.util.Log.w("RahvaneTest", "Dismissed exact background Pixel Launcher ANR")
+                return true
+            }
+            target = node.parent
+        }
+        return false
     }
 
     private fun capture(name: String) {
@@ -150,7 +177,14 @@ class PlannerTest {
         }
         rule.onNodeWithTag("route-0").performScrollTo().assertIsSelected()
         try {
-            rule.waitUntil(20_000) { routeLineVisible() }
+            var recoveredLauncher = false
+            rule.waitUntil(20_000) {
+                if (routeLineVisible()) true
+                else {
+                    if (!recoveredLauncher) recoveredLauncher = dismissLauncherAnr()
+                    false
+                }
+            }
         } finally {
             capture("planner-route.png")
         }
