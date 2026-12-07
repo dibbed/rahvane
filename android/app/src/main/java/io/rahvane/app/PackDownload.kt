@@ -30,6 +30,18 @@ internal class PackResponse(
     override fun close() { try { body.close() } finally { disconnect() } }
 }
 
+private val releasePath = Regex("/dibbed/rahvane/releases/download/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+")
+
+internal fun releaseRedirect(source: URI, location: String): URI {
+    require(source.host == "github.com" && releasePath.matches(source.path))
+    require(location.length <= 8192)
+    val target = URI(location)
+    require(target.scheme == "https" && target.host == "release-assets.githubusercontent.com" &&
+        target.port in listOf(-1, 443) && target.userInfo == null && target.fragment == null &&
+        target.path?.startsWith("/github-production-release-asset") == true)
+    return target
+}
+
 internal fun openPackResponse(url: String, offset: Long, tag: String?): PackResponse =
     openPackResponse(url, offset, tag) { uri -> uri.toURL().openConnection() as HttpURLConnection }
 
@@ -37,25 +49,37 @@ internal fun openPackResponse(
     url: String, offset: Long, tag: String?,
     connect: (URI) -> HttpURLConnection,
 ): PackResponse {
-    val connection = connect(URI(validatePackUrl(url)))
-    try {
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 10_000
-        connection.setRequestProperty("Accept-Encoding", "identity")
-        if (offset > 0) {
-            connection.setRequestProperty("Range", "bytes=$offset-")
-            connection.setRequestProperty("If-Range", requireNotNull(tag))
+    val source = URI(validatePackUrl(url))
+    var target = source
+    repeat(2) { hop ->
+        val connection = connect(target)
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) {
+                connection.setRequestProperty("Range", "bytes=$offset-")
+                connection.setRequestProperty("If-Range", requireNotNull(tag))
+            }
+            val status = connection.responseCode
+            if (status in listOf(301, 302, 307, 308)) {
+                require(hop == 0)
+                target = releaseRedirect(source, requireNotNull(connection.getHeaderField("Location")))
+                connection.disconnect()
+            } else {
+                require(status == 200 || status == 206) { "Map server response not supported" }
+                require(connection.contentEncoding in listOf(null, "identity"))
+                return PackResponse(status, connection.getHeaderField("ETag"), connection.contentLengthLong,
+                    connection.getHeaderField("Content-Range"), connection.inputStream) { connection.disconnect() }
+            }
+        } catch (error: Exception) {
+            connection.disconnect()
+            throw error
         }
-        val status = connection.responseCode
-        require(status == 200 || status == 206) { "Map server response not supported" }
-        require(connection.contentEncoding in listOf(null, "identity"))
-        return PackResponse(status, connection.getHeaderField("ETag"), connection.contentLengthLong,
-            connection.getHeaderField("Content-Range"), connection.inputStream) { connection.disconnect() }
-    } catch (error: Exception) {
-        connection.disconnect()
-        throw error
     }
+    error("Map server redirect limit")
+
 }
 
 internal data class DownloadResult(val complete: Boolean, val bytes: Long)

@@ -42,7 +42,7 @@ class OfflineAppTest {
     @Test fun importsAndRemovesTrustedRegionWithoutNetwork() {
         assertDisconnected()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val region = OfflinePlanner.regions(context).single()
+        val region = OfflinePlanner.regions(context).single { it.id == "gorgan-261205" }
         val planner = OfflinePlanner(context, region)
         val manifest = org.json.JSONObject(boundedRead(context.assets.open("${region.directory}/manifest.json"), 256_000))
         val names = manifest.getJSONObject("files").keys().asSequence().toList()
@@ -67,6 +67,23 @@ class OfflineAppTest {
             planner.remove()
             archive.delete()
         }
+    }
+
+    @Test fun secondRegionRoutesWithoutNetwork() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val regions = OfflinePlanner.regions(context)
+        val region = regions.single { it.id == "aliabad-261205" }
+        val origin = Coordinate(36.907, 54.881)
+        val destination = Coordinate(36.912, 54.892)
+        assertEquals(region, coveringRegion(regions, regions.first(), origin, destination))
+        val planner = OfflinePlanner(context, region)
+        val plan = planner.plan(origin, destination)
+        assertEquals("valhalla_offline", plan.routes.single().provider)
+        assertTrue(plan.routes.single().distance > 0)
+        assertTrue(plan.routes.single().geometry.all { region.contains(it, interior = false) })
+        planner.roads()
+        assertDisconnected()
     }
 
     @Test fun plansAndSearchesOnPhoneWithoutServer() {

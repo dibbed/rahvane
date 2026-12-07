@@ -10,6 +10,10 @@ bash scripts/cloud_prepare.sh
 work="$PWD/data/cloud-ci"
 export RAHVANE_OFFLINE_APP_PACK="$work/offline-app-assets"
 uv run python -m scripts.pack_offline_app "$work" "$RAHVANE_OFFLINE_APP_PACK" --archive "$work/gorgan-pack.zip" | tee "$work/reports/offline-app-pack.json"
+RAHVANE_CLOUD_REGION=aliabad bash scripts/cloud_prepare.sh
+other="$PWD/data/cloud-ci-aliabad"
+uv run python -m scripts.pack_offline_app "$other" "$other/offline-app-assets" \
+  --region aliabad --archive "$work/aliabad-pack.zip" --combine-into "$RAHVANE_OFFLINE_APP_PACK" | tee "$work/reports/offline-app-aliabad.json"
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
@@ -25,9 +29,10 @@ from zipfile import ZipFile
 app = Path("app/build/outputs/apk/debug/app-debug.apk")
 with ZipFile(app) as apk:
     names = apk.namelist()
-    assert "assets/gorgan/manifest.json" in names
-    assert "assets/gorgan/NOTICE.txt" in names
-    assert any(n.startswith("assets/gorgan/tiles/") and n.endswith(".gph") for n in names)
+    for region in ("gorgan", "aliabad"):
+        assert f"assets/{region}/manifest.json" in names
+        assert f"assets/{region}/NOTICE.txt" in names
+        assert any(n.startswith(f"assets/{region}/tiles/") and n.endswith(".gph") for n in names)
     libs = [n for n in names if n.startswith("lib/") and "valhalla" in n.lower()]
     assert any(n.startswith("lib/x86_64/") for n in libs), libs
     assert any(n.startswith("lib/arm64-v8a/") for n in libs), libs

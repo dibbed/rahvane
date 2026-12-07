@@ -67,3 +67,26 @@ def test_export_archive_contains_only_trusted_files(tmp_path):
     with pytest.raises(ValueError):
         export_archive(region, tmp_path / "bad.zip")
     assert not (tmp_path / "bad.zip").exists()
+
+def test_combines_two_real_region_descriptors(tmp_path):
+    from scripts.pack_offline_app import combine_catalogs
+
+    work = tmp_path / "input"
+    tiles = work / "tiles" / "0"
+    tiles.mkdir(parents=True)
+    (tiles / "001.gph").write_bytes(b"fixture")
+    (work / "valhalla.json").write_text(json.dumps({"mjolnir": {"tile_dir": "/local"}}))
+    (work / "roads.geojson").write_text("{}")
+    (work / "places.json").write_text(json.dumps([{
+        "name": "Fixture", "aliases": [], "kind": "point",
+        "point": {"lat": 36.84, "lon": 54.43},
+    }]))
+    first, second = tmp_path / "one", tmp_path / "two"
+    pack(work, first)
+    pack(work, second, key="aliabad")
+    combine_catalogs(first, second)
+    catalog = json.loads((first / "regions.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in catalog["regions"]] == ["gorgan-261205", "aliabad-261205"]
+    assert (first / "aliabad" / "tiles" / "0" / "001.gph").is_file()
+    with pytest.raises(ValueError):
+        combine_catalogs(first, second)

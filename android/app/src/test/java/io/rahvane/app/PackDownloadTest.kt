@@ -103,4 +103,18 @@ class PackDownloadTest {
             response()
         }) { assertArrayEquals(data, it.readBytes()) }
     }
+
+    @Test fun permitsOnlyTheProjectReleaseAssetRedirect() {
+        val source = java.net.URI("https://github.com/dibbed/rahvane/releases/download/maps-v1/gorgan.zip")
+        val target = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?signature=fixture"
+        assertEquals(java.net.URI(target), releaseRedirect(source, target))
+        for (invalid in listOf("https://example.test/pack.zip", "http://release-assets.githubusercontent.com/github-production-release-asset/1",
+            "https://release-assets.githubusercontent.com.evil.test/github-production-release-asset/1",
+            "https://user@release-assets.githubusercontent.com/github-production-release-asset/1")) {
+            assertThrows(IllegalArgumentException::class.java) { releaseRedirect(source, invalid) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            releaseRedirect(java.net.URI("https://github.com/other/project/releases/download/v1/pack.zip"), target)
+        }
+    }
 }
