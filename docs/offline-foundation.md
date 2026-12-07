@@ -10,6 +10,10 @@
 - Verify the app builds and runs routing, search, map rendering and local
   controls with emulator networking disabled. Inspect the reported failures
   rather than treating a build alone as acceptance.
+- A hosted screenshot showed the rendered route under a background Pixel
+  Launcher ANR. Permit one explicitly identified system-dialog recovery in
+  the visual test, capture that dialog, and still require the original
+  route-pixel assertion. Never dismiss an application crash.
 
 ## Phase 2: Offline map management
 
@@ -21,6 +25,9 @@
 - Keep bundled maps usable after deletion. Select a region only if it covers
   both endpoints. Report actual version, size and local copy status.
 - Export the matching archive with the CI-built APK.
+- Accept explicit direct HTTPS transfer for an APK-authorized archive.
+  Bound transfer size and time; support pause and validated Range resume.
+  A partial file cannot be installed; full archives still use trusted hashes.
 - Test missing, extra, altered and traversal entries, storage rejection,
   reimport and removal. Exercise a real imported native graph in the
   network-disabled emulator.
@@ -29,7 +36,9 @@
 
 The Android build and both offline application tests must pass before this
 milestone is marked complete. The current catalog has only a pinned Gorgan
-pack. Remote downloads, resumable transfer, independent catalog signing,
-city upgrades and physical device checks remain separate acceptance gates.
+pack. The direct transfer path has unit and loopback TLS integration tests;
+Android CI and a real distribution endpoint must still be verified.
+A public distribution endpoint, independent catalog signing, city upgrades
+and physical device checks remain separate acceptance gates.
 The Docker image audit remains a deployment blocker; local map installation
 does not mitigate package CVEs. No public backend deployment is included.

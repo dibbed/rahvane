@@ -64,6 +64,8 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
@@ -82,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private var pendingReroute by mutableStateOf<Pair<Route, GpsFix>?>(null)
     private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
+    private var transferPause: AtomicBoolean? = null
     private var speechPreview: SpeechPreview? = null
     private var speechStatus by mutableStateOf("")
     private var nightMode by mutableStateOf(false)
@@ -345,6 +348,19 @@ class MainActivity : ComponentActivity() {
         }
         var activeRegion by remember { mutableStateOf(regions.firstOrNull()) }
         var packRevision by remember { mutableIntStateOf(0) }
+        var packUrl by remember { mutableStateOf("") }
+        var downloadingPack by remember { mutableStateOf(false) }
+        var downloadBytes by remember { mutableLongStateOf(0L) }
+        val downloadCounter = remember { AtomicLong(0L) }
+        LaunchedEffect(downloadingPack) {
+            while (downloadingPack) {
+                downloadBytes = downloadCounter.get()
+                delay(250)
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose { transferPause?.set(true) }
+        }
         val offlinePlanner = remember(activeRegion, packRevision) { OfflinePlanner(this, activeRegion) }
         var base by remember { mutableStateOf(if (BuildConfig.DEBUG) "http://10.0.2.2:8000" else "") }
         var token by remember { mutableStateOf("") }
@@ -479,7 +495,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun launchRequest(action: () -> Any?, local: Boolean = false, onSuccess: (Any?) -> Unit) {
+        fun launchRequest(
+            action: () -> Any?, local: Boolean = false, onFinished: () -> Unit = {},
+            onSuccess: (Any?) -> Unit,
+        ) {
             if (busy) return
             stopGpsPreview()
             locationRequest?.cancel()
@@ -505,7 +524,10 @@ class MainActivity : ComponentActivity() {
                         503 -> "سرویس یا مسیر در دسترس نیست."
                         else -> "دریافت اطلاعات ناموفق بود. تنظیمات اتصال را بررسی کنید."
                     }
-                } finally { busy = false }
+                } finally {
+                    busy = false
+                    onFinished()
+                }
             }
         }
         val importPack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -733,6 +755,51 @@ class MainActivity : ComponentActivity() {
                                             OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("pack-import"),
                                                 onClick = { importPack.launch(arrayOf("application/zip", "application/octet-stream")) }) {
                                                 Text("وارد کردن بسته از فایل")
+                                            }
+                                            OutlinedTextField(packUrl, { packUrl = it.take(2048) },
+                                                label = { Text("لینک مستقیم HTTPS بسته") }, singleLine = true,
+                                                enabled = !busy, textStyle = coordinateStyle,
+                                                modifier = Modifier.fillMaxWidth().testTag("pack-url"))
+                                            Text("لینک باید مستقیم، بدون توکن و مطابق نسخه همین APK باشد؛ تغییر مسیر وب پذیرفته نمی‌شود.",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            if (downloadingPack) {
+                                                Text("دریافت شده: " + localDigits(String.format(Locale.US, "%.2f", downloadBytes / 1e6)) + " MB",
+                                                    modifier = Modifier.testTag("pack-download-progress"))
+                                                OutlinedButton(onClick = { transferPause?.set(true) },
+                                                    modifier = Modifier.fillMaxWidth().testTag("pack-download-pause")) { Text("توقف دانلود") }
+                                            } else {
+                                                OutlinedButton(enabled = !busy && runCatching { validatePackUrl(packUrl) }.isSuccess,
+                                                    modifier = Modifier.fillMaxWidth().testTag("pack-download"),
+                                                    onClick = {
+                                                        val planner = offlinePlanner
+                                                        val url = packUrl
+                                                        val pause = AtomicBoolean(false)
+                                                        transferPause = pause
+                                                        downloadCounter.set(0)
+                                                        downloadBytes = 0
+                                                        downloadingPack = true
+                                                        launchRequest({
+                                                            planner.download(url, pause::get, downloadCounter::set)
+                                                        }, local = true, onFinished = {
+                                                            downloadingPack = false
+                                                            transferPause = null
+                                                        }) {
+                                                            val result = it as DownloadResult
+                                                            if (result.complete) {
+                                                                plan = null
+                                                                places = emptyList()
+                                                                packRevision++
+                                                                message = "بسته دانلود، تأیید و نصب شد."
+                                                            } else {
+                                                                message = "دانلود متوقف شد. با همین لینک ادامه دهید؛ اگر سرور پشتیبانی نکند از ابتدا شروع می‌شود."
+                                                            }
+                                                        }
+                                                    }) { Text("دانلود یا ادامه دانلود") }
+                                                TextButton(enabled = !busy, onClick = {
+                                                    launchRequest({ offlinePlanner.clearDownload() }, local = true) {
+                                                        message = "فایل موقت دانلود پاک شد."
+                                                    }
+                                                }) { Text("پاک کردن دانلود ناقص") }
                                             }
                                             if (installed) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("pack-remove"),
                                                 onClick = {
@@ -1094,6 +1161,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() { super.onResume(); activityResumed = true; mapView.onResume() }
     override fun onPause() {
+        transferPause?.set(true)
         activityResumed = false
         stopSpeechPreview()
         stopGpsPreview()

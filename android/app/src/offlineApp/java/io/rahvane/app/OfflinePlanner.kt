@@ -35,6 +35,16 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
 
     fun remove() = synchronized(nativeLock) { store.remove(activeRegion) }
 
+    private fun transfer() = PackDownload(context.cacheDir.resolve("map-download-" + activeRegion.id))
+
+    fun download(url: String, paused: () -> Boolean, progress: (Long) -> Unit): DownloadResult {
+        require(context.cacheDir.usableSpace >= 128_000_000L + activeRegion.assetBytes + 4_000_000L)
+        return transfer().fetch(url, paused, progress) { file -> install(file.inputStream()) }
+    }
+
+    fun clearDownload() = transfer().clear()
+
+
     private fun checkedBytes(relative: String, limit: Int): ByteArray {
         val expected = trust.files.getValue(relative)
         require(expected.bytes <= limit)

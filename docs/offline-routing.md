@@ -163,7 +163,15 @@ The pack builder exports a matching ZIP alongside the tested APK with
 build may have different graph bytes. The offline engine selects the
 preferred installed region if both endpoints are covered, otherwise the
 newest known covering region. The current catalog contains only Gorgan.
-This is the local installation foundation, not a city download service.
-Remote updates require a reviewed distribution source, signed/versioned
-catalog, and qualified additional graphs. No remote pack is accepted merely
+The settings panel also accepts an explicit direct HTTPS link for the
+same authorized archive. Transfers are bounded to 64 MB and five minutes
+(with ten-second connect/read timeouts), accept no credentials, query
+tokens, redirects or compression, and pause on request or activity pause.
+A partial file resumes only with the same URL, a strong ETag and exact
+206 Content-Range; a full 200 response restarts from zero. The partial
+file is private cache data and can be cleared; the user must enter the
+same link again after restart. Installation still requires every trusted
+manifest digest. No public download endpoint is configured. Remote
+updates require a reviewed distribution source, signed/versioned catalog,
+and qualified additional graphs. No remote pack is accepted merely
 because its own manifest hashes match.
