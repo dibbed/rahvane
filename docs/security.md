@@ -12,3 +12,5 @@ The regression suite covers streamed oversized bodies, 429/Retry-After, validati
 ## Automated audits
 
 The security workflow audits the locked Python runtime requirements and npm dependencies, scans the checked-out Git history with redacted Gitleaks output, and scans the built API image with Grype. Audit findings are not automatically accepted or suppressed. The Java/Android dependency graph, unmerged branch histories, runtime infrastructure, and a full threat assessment are outside these checks. A successful scan is not a security certification.
+
+The one historical Gitleaks exception identifies a constant used by the original loopback-only Docker smoke fixture, introduced in `9be7027`. The current smoke test generates a disposable token. No rules or paths are broadly excluded.
