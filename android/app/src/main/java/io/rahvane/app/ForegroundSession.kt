@@ -25,3 +25,13 @@ internal class ForegroundSession<T> {
         ticket?.unregister?.invoke()
     }
 }
+
+private const val PREVIEW_FIX_WINDOW_NS = 10_000_000_000L
+
+internal fun previewFixDeadlineNs(fixElapsedNs: Long, nowElapsedNs: Long, accuracyMeters: Float): Long? {
+    if (fixElapsedNs <= 0L || fixElapsedNs > nowElapsedNs ||
+        fixElapsedNs > Long.MAX_VALUE - PREVIEW_FIX_WINDOW_NS || accuracyMeters !in 0f..30f
+    ) return null
+    val deadline = fixElapsedNs + PREVIEW_FIX_WINDOW_NS
+    return deadline.takeIf { nowElapsedNs < it }
+}

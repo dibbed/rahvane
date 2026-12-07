@@ -49,8 +49,10 @@ variant. After planning a route, an explicit button starts local sampling
 with precise foreground permission. Granting permission does not start
 sampling by itself. Stop, route changes and leaving the foreground cancel
 the registration. The preview displays only whether a fresh sample was
-received and its estimated accuracy. It does not record or transmit samples,
-match to a road, reroute, speak, or provide driving guidance.
+received and its estimated accuracy. That indication expires ten seconds
+after the sampled fix even if the provider stops delivering updates. It does
+not record or transmit samples, match to a road, reroute, speak, or provide
+driving guidance.
 
 The manually dispatched Android workflow accepts a separate GPS preview
 input. It grants permission and checks start, pause and no automatic restart

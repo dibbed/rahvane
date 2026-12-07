@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private val gpsPreview = ForegroundSession<Location?>()
     private var previewActive by mutableStateOf(false)
     private var previewStatus by mutableStateOf("")
+    private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
     private val previewPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -153,10 +155,11 @@ class MainActivity : ComponentActivity() {
                     stopGpsPreview()
                     previewStatus = "GPS یا مجوز موقعیت در دسترس نیست."
                 } else {
-                    val age = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
-                    previewStatus = if (activityResumed && !isMock(location) &&
-                        location.hasAccuracy() && location.accuracy in 0f..30f && age in 0L..10_000_000_000L
-                    ) "نمونهٔ تازه دریافت شد؛ دقت تقریبی ${location.accuracy.toInt()} متر"
+                    val deadline = if (activityResumed && !isMock(location) && location.hasAccuracy()) {
+                        previewFixDeadlineNs(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos(), location.accuracy)
+                    } else null
+                    previewFreshUntilNs = deadline ?: 0L
+                    previewStatus = if (deadline != null) "نمونهٔ تازه دریافت شد؛ دقت تقریبی ${location.accuracy.toInt()} متر"
                     else "نمونه برای پایش قابل استفاده نیست."
                 }
             }
@@ -173,6 +176,7 @@ class MainActivity : ComponentActivity() {
     private fun stopGpsPreview() {
         previewActive = false
         previewStatus = ""
+        previewFreshUntilNs = 0L
         gpsPreview.stop()
     }
 
@@ -308,6 +312,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(plan, selected) { if (gpsPreview.isActive) stopGpsPreview() }
+        LaunchedEffect(previewFreshUntilNs) {
+            val deadline = previewFreshUntilNs
+            if (deadline > 0) {
+                val remainingNs = (deadline - SystemClock.elapsedRealtimeNanos()).coerceAtLeast(0L)
+                delay(remainingNs / 1_000_000L + 1L)
+                if (gpsPreview.isActive && previewFreshUntilNs == deadline) {
+                    previewStatus = "آخرین نمونه دیگر تازه نیست."
+                    previewFreshUntilNs = 0L
+                }
+            }
+        }
         LaunchedEffect(plan, mapReady) {
             if (mapReady) plan?.let(::fit)
         }

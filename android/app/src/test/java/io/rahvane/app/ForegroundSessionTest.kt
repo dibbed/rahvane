@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ForegroundSessionTest {
+    @Test fun freshnessExpiresFromFixTimeNotDeliveryTime() {
+        val fix = 20_000_000_000L
+        val deadline = 30_000_000_000L
+        assertEquals(deadline, previewFixDeadlineNs(fix, deadline - 1L, 30f))
+        assertNull(previewFixDeadlineNs(fix, deadline, 8f))
+        assertNull(previewFixDeadlineNs(fix, fix - 1L, 8f))
+        assertNull(previewFixDeadlineNs(0L, fix, 8f))
+        assertNull(previewFixDeadlineNs(fix, fix, Float.NaN))
+        assertNull(previewFixDeadlineNs(fix, fix, 30.1f))
+        assertNull(previewFixDeadlineNs(Long.MAX_VALUE, Long.MAX_VALUE, 8f))
+    }
+
     @Test fun oldCallbacksCannotReachAReplacementSession() {
         val session = ForegroundSession<Int>()
         val samples = mutableListOf<Int>()
