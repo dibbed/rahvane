@@ -51,6 +51,11 @@ class PlannerTest {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("route-0").performScrollTo().assertExists()
+        if (BuildConfig.GPS_PREVIEW) {
+            rule.onNodeWithTag("gps-preview").performScrollTo().assertExists()
+        } else {
+            rule.onNodeWithTag("gps-preview").assertDoesNotExist()
+        }
         rule.onNodeWithText("زمان‌ها تخمینی هستند؛ ترافیک زنده و محدودیت معابر تأیید نشده‌اند.").assertExists()
     }
 }
