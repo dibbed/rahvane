@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 import math
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Annotated, Literal, Protocol
 
 import httpx
@@ -10,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rahvane.comparison import Comparison, compare_routes
 from rahvane.guidance import GuidancePreview, parse_guidance
 from rahvane.ranking import Ranking, rank_routes
+
+logger = logging.getLogger(__name__)
 
 
 class Point(BaseModel):
@@ -99,8 +103,9 @@ def validate_route(route: Route, request: RouteRequest) -> None:
         or len(set(route.geometry)) < 2
     ):
         raise ProviderError("invalid_response")
-    chord = distance_m(route.geometry[0], route.geometry[-1])
-    if route.distance_m + 20 < chord:
+    shape_length = sum(distance_m(a, b) for a, b in pairwise(route.geometry))
+    # Allow for differences between engine distance and sampled geometry.
+    if route.distance_m + max(20, shape_length * 0.05) < shape_length:
         raise ProviderError("invalid_response")
 
 
@@ -200,13 +205,24 @@ class Router:
             try:
                 async with asyncio.timeout(self.deadline_s):
                     async with self.slots:
-                        routes = await provider.routes(request)
+                        candidates = await provider.routes(request)
+                        if not isinstance(candidates, list):
+                            raise ProviderError("invalid_response")
+                        for candidate in candidates:
+                            if not isinstance(candidate, Route) or candidate.provider != provider.name:
+                                raise ProviderError("invalid_response")
+                        routes = candidates
                 if not routes:
                     status = "no_route"
             except TimeoutError:
                 status = "timeout"
             except ProviderError as exc:
                 status = exc.status
+            # A provider is a failure boundary; cancellation still propagates.
+            except Exception as exc:  # noqa: BLE001
+                # Do not log upstream bodies or user coordinates.
+                logger.error("Routing provider %s failed (%s)", provider.name, type(exc).__name__)
+                status = "unavailable"
             elapsed = asyncio.get_running_loop().time() - start
             return routes, ProviderResult(
                 provider=provider.name, status=status, latency_ms=elapsed * 1000
