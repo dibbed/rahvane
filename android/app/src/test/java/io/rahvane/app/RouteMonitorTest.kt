@@ -56,6 +56,17 @@ class RouteMonitorTest {
         assertTrue(gate.admit(RouteStatus.OFF_ROUTE, fix(36.841, 54.4315, 50), 50000))
     }
 
+    @Test fun expiredPreviewClearsPartialDeviationEvidence() {
+        val monitor = RouteMonitor(shape)
+        fun outside(seconds: Long) = monitor.update(fix(36.842, 54.4315, seconds), seconds * 1000)
+        assertEquals(RouteStatus.UNCERTAIN, outside(1))
+        assertEquals(RouteStatus.UNCERTAIN, outside(4))
+        monitor.resetEvidence()
+        assertEquals(RouteStatus.UNCERTAIN, outside(7))
+        assertEquals(RouteStatus.UNCERTAIN, outside(10))
+        assertEquals(RouteStatus.OFF_ROUTE, outside(13))
+    }
+
     @Test fun rejoiningClearsDepartureEvidenceBeforeAnotherAttempt() {
         val monitor = RouteMonitor(shape)
         val gate = RerouteGate()

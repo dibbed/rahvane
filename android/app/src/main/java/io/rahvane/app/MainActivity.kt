@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var gpsStatus by mutableStateOf("")
     private var locationRequest: CancellationSignal? = null
     private val gpsPreview = ForegroundSession<Location?>()
+    private var previewMonitor: RouteMonitor? = null
     private var previewActive by mutableStateOf(false)
     private var previewStatus by mutableStateOf("")
     private var previewFreshUntilNs by mutableLongStateOf(0L)
@@ -123,7 +124,7 @@ class MainActivity : ComponentActivity() {
     private fun isMock(location: Location): Boolean =
         if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
 
-    private fun startGpsPreview() {
+    private fun startGpsPreview(shape: List<Coordinate>) {
         if (!BuildConfig.GPS_PREVIEW || !activityResumed || gpsPreview.isActive) return
         if (!hasPreciseLocation()) {
             previewPermission.launch(arrayOf(
@@ -138,6 +139,12 @@ class MainActivity : ComponentActivity() {
         }
         locationRequest?.cancel()
         locationRequest = null
+        if (shape.size !in 2..20_000) {
+            previewStatus = "خط این مسیر برای پایش آزمایشی مناسب نیست."
+            return
+        }
+        val monitor = RouteMonitor(shape)
+        previewMonitor = monitor
         previewStatus = "در انتظار نمونهٔ تازه GPS"
         try {
             gpsPreview.start(register = { accept ->
@@ -155,12 +162,23 @@ class MainActivity : ComponentActivity() {
                     stopGpsPreview()
                     previewStatus = "GPS یا مجوز موقعیت در دسترس نیست."
                 } else {
-                    val deadline = if (activityResumed && !isMock(location) && location.hasAccuracy()) {
-                        previewFixDeadlineNs(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos(), location.accuracy)
-                    } else null
+                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    val deadline = if (activityResumed && !isMock(location) && location.hasAccuracy() &&
+                        location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0
+                    ) previewFixDeadlineNs(location.elapsedRealtimeNanos, nowNs, location.accuracy) else null
                     previewFreshUntilNs = deadline ?: 0L
-                    previewStatus = if (deadline != null) "نمونهٔ تازه دریافت شد؛ دقت تقریبی ${location.accuracy.toInt()} متر"
-                    else "نمونه برای پایش قابل استفاده نیست."
+                    if (deadline == null) {
+                        monitor.resetEvidence()
+                        previewStatus = "نمونه برای پایش قابل استفاده نیست."
+                    } else {
+                        val sample = GpsFix(Coordinate(location.latitude, location.longitude),
+                            location.accuracy.toDouble(), location.elapsedRealtimeNanos / 1_000_000L)
+                        previewStatus = when (monitor.update(sample, nowNs / 1_000_000L)) {
+                            RouteStatus.NEAR_ROUTE -> "نزدیک خط مسیر؛ خیابان تأیید نشده."
+                            RouteStatus.UNCERTAIN -> "موقعیت نسبت به مسیر نامطمئن است."
+                            RouteStatus.OFF_ROUTE -> "احتمال فاصله گرفتن از خط مسیر."
+                        }
+                    }
                 }
             }
             previewActive = gpsPreview.isActive
@@ -177,6 +195,7 @@ class MainActivity : ComponentActivity() {
         previewActive = false
         previewStatus = ""
         previewFreshUntilNs = 0L
+        previewMonitor = null
         gpsPreview.stop()
     }
 
@@ -318,6 +337,7 @@ class MainActivity : ComponentActivity() {
                 val remainingNs = (deadline - SystemClock.elapsedRealtimeNanos()).coerceAtLeast(0L)
                 delay(remainingNs / 1_000_000L + 1L)
                 if (gpsPreview.isActive && previewFreshUntilNs == deadline) {
+                    previewMonitor?.resetEvidence()
                     previewStatus = "آخرین نمونه دیگر تازه نیست."
                     previewFreshUntilNs = 0L
                 }
@@ -452,7 +472,10 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(
                             enabled = !busy,
                             modifier = Modifier.testTag("gps-preview"),
-                            onClick = { if (previewActive) stopGpsPreview() else startGpsPreview() },
+                            onClick = {
+                                if (previewActive) stopGpsPreview()
+                                else startGpsPreview(result.routes[selected].geometry)
+                            },
                         ) {
                             Text(if (previewActive) "توقف پایش محلی GPS" else "شروع آزمایشی پایش محلی GPS")
                         }

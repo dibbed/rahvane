@@ -36,9 +36,9 @@ parallel position, for an early departure, for a stale fix, or during the
 retry cooldown. After sustained departure it checks one request against the
 same loopback Valhalla fixture as the planner.
 
-The replay logic is only in Gradle test source sets. It neither requests
-Android location permissions nor activates foreground monitoring, rerouting,
-voice prompts, tracking, or telemetry in the app. It is not a GPS-provider,
+The replay harness and reroute gate stay in Gradle test source sets. They do not request
+Android location permissions or activate foreground monitoring, rerouting, voice prompts,
+tracking, or telemetry in the app. It is not a GPS-provider,
 road-level map-matching, on-road safety, or battery test.
 
 ## Debug-only foreground GPS preview
@@ -48,11 +48,12 @@ developer can opt in using `-PrahvaneGpsPreview=true` when building the debug
 variant. After planning a route, an explicit button starts local sampling
 with precise foreground permission. Granting permission does not start
 sampling by itself. Stop, route changes and leaving the foreground cancel
-the registration. The preview displays only whether a fresh sample was
-received and its estimated accuracy. That indication expires ten seconds
-after the sampled fix even if the provider stops delivering updates. It does
-not record or transmit samples, match to a road, reroute, speak, or provide
-driving guidance.
+the registration. While a fix is fresh, the preview can report geometric
+proximity, uncertainty, or possible sustained deviation from the selected
+line. It never certifies a street or a lane. The indication expires ten
+seconds after the sampled fix, even if the provider stops delivering updates.
+No sample is recorded or sent and the app does not reroute, speak, or
+provide driving guidance. The reroute gate remains test-only.
 
 The manually dispatched Android workflow accepts a separate GPS preview
 input. It grants permission and checks start, pause and no automatic restart
