@@ -130,3 +130,26 @@ test("live Persian place search and route on a phone viewport", async ({ page })
     await page.screenshot({ path: "test-results/live-place-mobile.png", fullPage: true });
   }
 });
+
+test("swaps endpoints and clears the previous route comparison", async ({ page }) => {
+  const submitted: unknown[] = [];
+  await page.route("**/v1/routes", async (route) => {
+    submitted.push(route.request().postDataJSON().origin);
+    await route.fulfill({ json: result });
+  });
+  await page.goto("/");
+  await page.getByLabel("توکن بک‌اند").fill("test-token");
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.locator(".route-card")).toHaveCount(2);
+
+  const swap = page.getByRole("button", { name: "جابه‌جایی مبدا و مقصد" });
+  await expect(swap).toBeVisible({ timeout: 3000 });
+  await swap.click();
+  await expect(page.getByLabel("مبدا", { exact: true })).toHaveValue("36.85000, 54.44000");
+  await expect(page.getByLabel("مقصد", { exact: true })).toHaveValue("36.84000, 54.43000");
+  await expect(page.locator(".route-card")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "مقایسه مسیرها" }).click();
+  await expect(page.locator(".route-card")).toHaveCount(2);
+  expect(submitted).toEqual([{ lat: 36.84, lon: 54.43 }, { lat: 36.85, lon: 54.44 }]);
+});

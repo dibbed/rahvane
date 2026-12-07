@@ -46,6 +46,12 @@ function App() {
     setPick(pick === "origin" ? "destination" : "origin");
   }
 
+  function swapEndpoints() {
+    clearResult();
+    setOriginText(destinationText);
+    setDestinationText(originText);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     clearResult();
@@ -110,6 +116,7 @@ function App() {
             </label>
             <button type="button" className={pick === "destination" ? "pick active" : "pick"} aria-label="انتخاب مقصد روی نقشه" aria-pressed={pick === "destination"} onClick={() => setPick("destination")}>نقشه</button>
           </div>
+          <button type="button" className="pick" onClick={swapEndpoints}>جابه‌جایی مبدا و مقصد</button>
           <p className="coordinate-hint">ترتیب مختصات: عرض، طول جغرافیایی</p>
           <label htmlFor="preference" className="field">ترجیح مسیر
             <select id="preference" value={penalty} onChange={(e) => { clearResult(); setPenalty(Number(e.target.value)); }}>
