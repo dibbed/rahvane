@@ -119,7 +119,7 @@ for i in $(seq 1 30); do
 done
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/health
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/ready
-RAHVANE_ACCESS_TOKEN=android-ci uv run python -m scripts.check_map_matching --url http://127.0.0.1:8000 --origin 43.738293 7.424532 --destination 43.731715 7.414668
+RAHVANE_ACCESS_TOKEN=android-ci uv run python -m scripts.check_map_matching --url http://127.0.0.1:8000 --origin 43.738293 7.424532 --destination 43.731715 7.414668 --expected uncertain
 gps_args=()
 if [[ "${RAHVANE_GPS_PREVIEW:-off}" == on ]]; then
   # The preview probes foreground lifecycle only on the disposable hosted emulator.

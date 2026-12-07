@@ -9,7 +9,7 @@ from rahvane.map_matching import MatchRequest
 from rahvane.routing import distance_m
 
 
-async def run(base: str, origin: list[float], destination: list[float], token: str):
+async def run(base: str, origin: list[float], destination: list[float], token: str, expected: str):
     async with httpx.AsyncClient(
         base_url=base, headers={"Authorization": "Bearer " + token},
         timeout=15, trust_env=False, follow_redirects=False,
@@ -38,10 +38,17 @@ async def run(base: str, origin: list[float], destination: list[float], token: s
         response = await client.post("/v1/match", json=request.model_dump())
         response.raise_for_status()
         result = response.json()
-        if result["status"] != "candidate" or len(result["points"]) != len(samples):
-            raise RuntimeError("The fixed synthetic replay was not fully matched")
-        print(f"map_match_status=candidate samples={len(samples)} "
-              f"max_offset_m={max(p['offset_m'] for p in result['points']):.3f}")
+        if result["status"] != expected:
+            raise RuntimeError("Unexpected status for the fixed synthetic replay")
+        if expected == "candidate":
+            if len(result["points"]) != len(samples):
+                raise RuntimeError("Incomplete candidate")
+            print(f"map_match_status=candidate samples={len(samples)} "
+                  f"max_offset_m={max(p['offset_m'] for p in result['points']):.3f}")
+        else:
+            if result["points"]:
+                raise RuntimeError("Uncertain result exposed partial matches")
+            print(f"map_match_status=uncertain samples={len(samples)}")
 
 
 def main():
@@ -49,12 +56,13 @@ def main():
     parser.add_argument("--url", required=True, choices=["http://127.0.0.1:8000", "http://127.0.0.1:18081"])
     parser.add_argument("--origin", required=True, type=float, nargs=2)
     parser.add_argument("--destination", required=True, type=float, nargs=2)
+    parser.add_argument("--expected", choices=["candidate", "uncertain"], default="candidate")
     args = parser.parse_args()
     token = os.environ.get("RAHVANE_ACCESS_TOKEN")
     if not token:
         parser.error("Set the disposable local backend token")
     try:
-        asyncio.run(run(args.url, args.origin, args.destination, token))
+        asyncio.run(run(args.url, args.origin, args.destination, token, args.expected))
     except (httpx.HTTPError, ValueError, RuntimeError, KeyError, IndexError):
         parser.error("Local synthetic map matching check failed")
 

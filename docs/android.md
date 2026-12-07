@@ -11,7 +11,7 @@ cd android
 
 On Windows use gradlew.bat. CI builds a debug APK; a successful build does not prove installation, device rendering or GPS behavior. The debug APK may connect over HTTP only to emulator host 10.0.2.2 or loopback. Use the corrected graph described in [local engine validation](local-engine.md), not the original graph. Start the existing backend on port 8000 and use the operator's access token. A physical phone can use adb reverse tcp:8000 tcp:8000 with the debug client and a controlled USB connection. Release networking requires HTTPS; never expose the development API publicly. The token is entered at runtime and held in memory, not compiled into the app or saved in preferences. No external provider secrets belong in the client.
 
-The app currently requires a running backend to compute routes, search and load local linework. The map can be saved explicitly for offline viewing in app-private storage. Offline routing, background navigation, turn-by-turn instructions, speech, rerouting and device-level validation are still pending. The initial debug build is for engineering evaluation, not a production release.
+The app requires a running backend to compute routes and download local map data. Saved maps and place indexes can be reopened offline. The map can be saved explicitly for offline viewing in app-private storage. Offline routing, background navigation, turn-by-turn instructions, speech, rerouting and device-level validation are still pending. The initial debug build is for engineering evaluation, not a production release.
 
 
 ## Maneuver preview
@@ -25,11 +25,11 @@ The planner can show up to the first 50 steps before departure. Known maneuvers 
 
 After downloading the local roads, use the save button to keep a copy in the app's private directory. The saved map can be opened or deleted without an access token or network connection. The app verifies the bounded GeoJSON linework before rendering or writing, and replaces the previous file atomically. The cache holds one OSM road extract only, not tokens, GPS samples, destinations or route history. Android backup is disabled. A saved map may be out of date; refresh it explicitly when online. OSM attribution remains visible.
 
-The map is not an offline routing graph, nor does it provide offline search. The backend remains necessary for new routing requests, including rerouting. Full device-local routing is not part of this cache.
+The saved road map is not an offline routing graph. Saved place search uses a separate name index. The backend remains necessary for new routing requests, including rerouting. Full device-local routing is not part of this cache.
 
 ## Synthetic reroute replay
 
-The test-only route monitor and emulator replay check the distance-based rules
+The route monitor and test-only emulator replay check the distance-based rules
 with a deterministic clock and synthetic samples near public Monaco fixture
 points. The harness must make no request before opt-in, for an ambiguous
 parallel position, for an early departure, for a stale fix, or during the

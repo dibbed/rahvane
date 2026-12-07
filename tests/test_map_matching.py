@@ -36,13 +36,13 @@ def test_engine_candidate_is_not_certainty():
     assert result.points[0].offset_m == 0
 
 
-@pytest.mark.parametrize("damage", ["alternate", "unmatched", "gap", "bad_index", "jump", "offset"])
+@pytest.mark.parametrize("damage", ["alternate", "unmatched", "interpolated", "gap", "bad_index", "jump", "offset"])
 def test_uncertain_or_invalid_trace_never_returns_partial_matches(damage):
     data = payload()
     if damage == "alternate":
         data["alternate_paths"] = [{}]
-    elif damage == "unmatched":
-        data["matched_points"][1]["type"] = "unmatched"
+    elif damage in ("unmatched", "interpolated"):
+        data["matched_points"][1]["type"] = damage
     elif damage == "gap":
         data["matched_points"][1]["begin_route_discontinuity"] = True
     elif damage == "bad_index":

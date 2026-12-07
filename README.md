@@ -52,6 +52,8 @@ The local Persian route planner uses React, TypeScript and MapLibre. See [web se
 
 For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
 
+Android can download an OSM place index for explicit [offline search](docs/places.md). The optional [map matching endpoint](docs/map-matching.md) returns conservative candidates from Valhalla and remains disabled by default.
+
 ## Android planner
 
 See [Android setup and feature boundaries](docs/android.md). Android can show
