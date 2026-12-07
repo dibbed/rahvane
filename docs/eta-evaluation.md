@@ -38,7 +38,7 @@ The command writes aggregate results to stdout without trip identifiers. It make
 
 ## Limits
 
-Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; prediction intervals are not implemented. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Use the explicit paired provider comparison below when the same trip and route have been independently verified.
+Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; experimental offline prediction intervals are described below. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Use the explicit paired provider comparison below when the same trip and route have been independently verified.
 
 The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
 
@@ -128,3 +128,19 @@ These are experimental aggregate diagnostics, not provider trust scores or
 live prediction intervals. A recent window can perform worse or have too
 little data; it does not change any live route ranking. Use a further unseen
 test period if a window is selected after comparing multiple experiments.
+
+## Prediction intervals
+
+Use `--interval-calibration-days 7` for a separate, fixed split-conformal
+experiment. Fit the median bias on trips completed before or at the earlier
+cutoff, then calibrate on trips predicted after or at that cutoff and
+completed by the final cutoff. Trips crossing either boundary cannot enter
+the corresponding interval fit. The earlier fit needs the minimum training
+count, and calibration requires at least 20 trips (or the configured minimum,
+whichever is larger). The radius is the finite-sample corrected 90% quantile
+of absolute calibration residuals: sorted rank ceil(0.9 * (n + 1)).
+Report actual holdout coverage, mean interval width and center error metrics.
+No holdout data fits the radius. The usual all-history correction remains
+a separate baseline. Nominal 90% coverage relies on exchangeability;
+temporal drift, correlated trips and sampling bias can invalidate it.
+Do not present the interval as a live confidence guarantee.

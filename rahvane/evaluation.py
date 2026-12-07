@@ -56,6 +56,19 @@ class RecentEvaluation(BaseModel):
     paired_gain_vs_global: PairedGain | None
 
 
+class IntervalEvaluation(BaseModel):
+    fit_count: int
+    calibration_count: int
+    crossing_count: int
+    holdout_count: int
+    nominal_coverage: Literal[0.9] = 0.9
+    bias_s: float | None = None
+    radius_s: float | None = None
+    coverage: float | None = None
+    mean_width_s: float | None = None
+    center_metrics: ErrorMetrics | None = None
+
+
 class ProviderEvaluation(BaseModel):
     provider: str
     training_count: int
@@ -65,6 +78,7 @@ class ProviderEvaluation(BaseModel):
     corrected: ErrorMetrics | None
     paired_gain: PairedGain | None = None
     recent: RecentEvaluation | None = None
+    interval: IntervalEvaluation | None = None
 
 
 class ProviderComparison(BaseModel):
@@ -160,10 +174,45 @@ def compare_provider_holdouts(
     )
 
 
+def evaluate_intervals(
+    train: list[Observation], test: list[Observation], cutoff: datetime,
+    days: int, min_train: int,
+) -> IntervalEvaluation:
+    split = cutoff - timedelta(days=days)
+    fit = [row for row in train if row.completed_at <= split]
+    calibration = [row for row in train if row.predicted_at >= split]
+    report = IntervalEvaluation(
+        fit_count=len(fit), calibration_count=len(calibration),
+        crossing_count=len(train) - len(fit) - len(calibration),
+        holdout_count=len(test),
+    )
+    if len(fit) < min_train or len(calibration) < max(20, min_train):
+        return report
+    bias = median(row.actual_s - row.predicted_s for row in fit)
+    residuals = sorted(
+        abs(row.actual_s - max(1.0, row.predicted_s + bias)) for row in calibration
+    )
+    radius = residuals[ceil(0.9 * (len(residuals) + 1)) - 1]
+    report.bias_s = bias
+    report.radius_s = radius
+    centers = [max(1.0, row.predicted_s + bias) for row in test]
+    if centers:
+        bounds = [(max(0.0, center - radius), center + radius) for center in centers]
+        report.coverage = mean(
+            lo <= row.actual_s <= hi for row, (lo, hi) in zip(test, bounds, strict=True)
+        )
+        report.mean_width_s = mean(hi - lo for lo, hi in bounds)
+        report.center_metrics = error_metrics([
+            row.actual_s - center for row, center in zip(test, centers, strict=True)
+        ])
+    return report
+
+
 def evaluate(
     observations: list[Observation], cutoff: datetime, min_train: int = 20, *,
     bootstrap_samples: int = 0, compare_providers: tuple[str, str] | None = None,
     recent_days: int | None = None,
+    interval_calibration_days: int | None = None,
 ) -> EvaluationReport:
     if len(observations) > MAX_OBSERVATIONS:
         raise ValueError("Too many observations")
@@ -171,6 +220,10 @@ def evaluate(
         raise ValueError("Bootstrap samples must be zero or between 200 and 2000")
     if recent_days is not None and (type(recent_days) is not int or not 1 <= recent_days <= 365):
         raise ValueError("Recent training window must be between 1 and 365 days")
+    if interval_calibration_days is not None and (
+        type(interval_calibration_days) is not int or not 1 <= interval_calibration_days <= 365
+    ):
+        raise ValueError("Calibration window must be between 1 and 365 days")
     if cutoff.utcoffset() is None:
         raise ValueError("Cutoff must be timezone-aware")
     if min_train < 1:
@@ -256,6 +309,9 @@ def evaluate(
                 corrected=corrected,
                 paired_gain=gain,
                 recent=recent,
+                interval=evaluate_intervals(
+                    train, test, cutoff, interval_calibration_days, min_train
+                ) if interval_calibration_days is not None else None,
             )
         )
     return EvaluationReport(

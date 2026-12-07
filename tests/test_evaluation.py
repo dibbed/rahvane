@@ -332,3 +332,36 @@ def test_recent_window_training_only_has_no_holdout_metrics():
     assert recent.bias_s == 20
     assert recent.corrected is None
     assert recent.mae_gain_vs_global_s is None
+
+def test_interval_uses_disjoint_fit_calibration_and_holdout():
+    rows = [observation(f"fit-{i}", -40, 100, 120) for i in range(20)]
+    rows += [observation(f"cal-{i}", -5, 100, 120 + i) for i in range(20)]
+    rows += [observation("test-covered", 1, 100, 137), observation("test-missed", 2, 100, 150)]
+    result = evaluation.evaluate(rows, CUTOFF, interval_calibration_days=7).providers[0].interval
+    assert result.fit_count == 20
+    assert result.calibration_count == 20
+    assert result.bias_s == 20
+    assert result.radius_s == 18
+    assert result.holdout_count == 2
+    assert result.coverage == 0.5
+    assert result.mean_width_s == 36
+
+
+def test_interval_never_estimates_from_insufficient_calibration_data():
+    rows = [observation(f"fit-{i}", -40, 100, 120) for i in range(20)]
+    rows += [observation("cal", -5, 100, 150), observation("test", 1, 100, 150)]
+    result = evaluation.evaluate(rows, CUTOFF, interval_calibration_days=7).providers[0].interval
+    assert result.calibration_count == 1
+    assert result.radius_s is None
+    assert result.coverage is None
+    assert evaluation.evaluate(rows, CUTOFF).providers[0].interval is None
+
+
+def test_interval_excludes_trips_crossing_fit_cutoff():
+    departure = CUTOFF - timedelta(days=7, seconds=30)
+    row = evaluation.Observation(trip_id="crossing", provider="valhalla",
+                                 predicted_at=departure, completed_at=departure + timedelta(seconds=60),
+                                 predicted_s=60, actual_s=60)
+    result = evaluation.evaluate([row], CUTOFF, interval_calibration_days=7).providers[0].interval
+    assert result.fit_count == result.calibration_count == 0
+    assert result.crossing_count == 1
