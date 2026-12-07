@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--interval-calibration-days", type=int, help="Reserve a pre-holdout calibration window")
     parser.add_argument("--compare-providers", nargs=2, metavar=("LEFT", "RIGHT"))
     parser.add_argument("--weighted-eta", action="store_true", help="Evaluate experimental paired ETA weights")
+    parser.add_argument("--prediction-source", choices=["unverified", "client_reported", "server_issued"])
     args = parser.parse_args()
     try:
         cutoff = datetime.fromisoformat(args.cutoff)
@@ -32,6 +33,7 @@ def main():
             recent_days=args.recent_days,
             interval_calibration_days=args.interval_calibration_days,
             weighted_eta=args.weighted_eta,
+            prediction_source=args.prediction_source,
         )
     except (OSError, ValidationError, ValueError):
         # Validation errors can include the original input. Keep trip records out of logs.

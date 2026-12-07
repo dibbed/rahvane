@@ -124,6 +124,9 @@ class EvaluationReport(BaseModel):
     excluded_crossing_count: int
     providers: list[ProviderEvaluation]
     provider_comparison: ProviderComparison | None = None
+    prediction_source_filter: PredictionSource | None = None
+    prediction_source_counts: dict[PredictionSource, int] = Field(default_factory=dict)
+    excluded_source_count: int = 0
 
 
 def error_metrics(errors: list[float]) -> ErrorMetrics | None:
@@ -294,6 +297,7 @@ def evaluate(
     recent_days: int | None = None,
     interval_calibration_days: int | None = None,
     weighted_eta: bool = False,
+    prediction_source: PredictionSource | None = None,
 ) -> EvaluationReport:
     if weighted_eta and compare_providers is None:
         raise ValueError("Weighted ETA requires an explicit provider pair")
@@ -309,7 +313,9 @@ def evaluate(
         raise ValueError("Calibration window must be between 1 and 365 days")
     if cutoff.utcoffset() is None:
         raise ValueError("Cutoff must be timezone-aware")
-    if min_train < 1:
+    if prediction_source not in (None, 'unverified', 'client_reported', 'server_issued'):
+        raise ValueError("Unknown prediction source")
+    if type(min_train) is not int or min_train < 1:
         raise ValueError("Minimum training count must be positive")
 
     training = defaultdict(list)
@@ -318,24 +324,33 @@ def evaluate(
     trip_splits = {}
     providers = set()
     excluded = 0
+    excluded_source = 0
+    source_counts: dict[PredictionSource, int] = defaultdict(int)
 
     for row in observations:
         key = (row.trip_id, row.provider)
         if key in seen:
             raise ValueError("Duplicate trip/provider observation")
         seen.add(key)
-        providers.add(row.provider)
+        source_counts[row.prediction_source] += 1
         if row.completed_at <= cutoff:
             split = "train"
-            training[row.provider].append(row)
         elif row.predicted_at >= cutoff:
             split = "holdout"
-            holdout[row.provider].append(row)
         else:
             split = "crossing"
-            excluded += 1
         if trip_splits.setdefault(row.trip_id, split) != split:
             raise ValueError("Trip observations span different temporal splits")
+        if prediction_source is not None and row.prediction_source != prediction_source:
+            excluded_source += 1
+            continue
+        providers.add(row.provider)
+        if split == "train":
+            training[row.provider].append(row)
+        elif split == "holdout":
+            holdout[row.provider].append(row)
+        else:
+            excluded += 1
 
     comparison = None
     if compare_providers is not None:
@@ -410,4 +425,7 @@ def evaluate(
         excluded_crossing_count=excluded,
         providers=results,
         provider_comparison=comparison,
+        prediction_source_filter=prediction_source,
+        prediction_source_counts=dict(source_counts),
+        excluded_source_count=excluded_source,
     )

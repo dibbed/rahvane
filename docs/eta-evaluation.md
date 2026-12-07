@@ -190,3 +190,13 @@ evidence, all scores revert to the uncalibrated policy. No partial mixing of
 calibrated and raw scores. This is an offline replay tool for operator-
 verified data, not a way to infer counterfactual travel times or activate
 live calibration. Keep route inputs and evaluation reports local.
+
+## Prediction provenance
+
+Use `--prediction-source server_issued` to fit and evaluate only rows
+whose prediction was issued by the server, or select another provenance
+explicitly. Reports include input source counts and the number excluded;
+temporal split integrity and duplicate detection still cover the entire
+input. The default retains all rows for backwards compatibility. Imported
+labels are trusted only as operator-provided metadata; even a server-issued
+ETA does not establish that the driver followed the planned route.

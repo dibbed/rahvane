@@ -438,3 +438,32 @@ def test_weighted_eta_clips_extreme_weights_and_skips_cold_start():
 def test_weighted_eta_requires_explicit_provider_pair():
     with pytest.raises(ValueError):
         evaluation.evaluate([], CUTOFF, weighted_eta=True)
+
+
+def test_provenance_filter_excludes_other_rows_from_fit_and_holdout():
+    rows = [
+        observation('issued-train', -1, 100, 120).model_copy(update={'prediction_source': 'server_issued'}),
+        observation('issued-test', 1, 100, 140).model_copy(update={'prediction_source': 'server_issued'}),
+        observation('reported-train', -1, 100, 400).model_copy(update={'prediction_source': 'client_reported'}),
+        observation('unknown-test', 1, 100, 900),
+    ]
+    report = evaluation.evaluate(rows, CUTOFF, 1, prediction_source='server_issued')
+    assert report.prediction_source_filter == 'server_issued'
+    assert report.prediction_source_counts == {'server_issued': 2, 'client_reported': 1, 'unverified': 1}
+    assert report.excluded_source_count == 2
+    result = report.providers[0]
+    assert result.training_count == result.holdout_count == 1
+    assert result.bias_s == 20
+    assert result.baseline.mae_s == 40
+    assert result.corrected.mae_s == 20
+
+
+def test_provenance_filter_does_not_hide_duplicates_or_invent_samples():
+    row = observation('duplicate', -1, 100, 120)
+    with pytest.raises(ValueError):
+        evaluation.evaluate([row, row], CUTOFF, prediction_source='server_issued')
+    result = evaluation.evaluate([row], CUTOFF, prediction_source='server_issued')
+    assert result.providers == []
+    assert result.excluded_source_count == 1
+    with pytest.raises(ValueError):
+        evaluation.evaluate([row], CUTOFF, prediction_source='unknown')
