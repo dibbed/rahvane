@@ -32,6 +32,22 @@ internal val PlannerColors = lightColorScheme(
     error = Color(0xFF9E3029),
 )
 
+internal val PlannerNightColors = darkColorScheme(
+    primary = Color(0xFF8EDABB),
+    onPrimary = Color(0xFF103C2D),
+    primaryContainer = Color(0xFF245441),
+    onPrimaryContainer = Color(0xFFD4F5E5),
+    secondary = Color(0xFFB5CCC0),
+    background = Color(0xFF111C17),
+    surface = Color(0xFF192720),
+    surfaceVariant = Color(0xFF293C32),
+    onSurface = Color(0xFFE5EEE8),
+    onSurfaceVariant = Color(0xFFC0D2C7),
+    outline = Color(0xFF8FA89A),
+    outlineVariant = Color(0xFF3B5146),
+    error = Color(0xFFFFB4AB),
+)
+
 internal fun localDigits(value: String): String = value.map {
     when (it) {
         in '0'..'9' -> "۰۱۲۳۴۵۶۷۸۹"[it - '0']

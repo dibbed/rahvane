@@ -66,6 +66,15 @@ def pack(work: Path, destination: Path) -> dict:
             "Routing engine: Valhalla; mobile wrapper: Rallista valhalla-mobile 0.6.1.\n",
             encoding="utf-8",
         )
+        catalog = {
+            "schema": 1,
+            "regions": [{
+                "id": REGION, "directory": "gorgan", "name": "گرگان", "date": "2026-12-05",
+                "bounds": [54.32, 36.75, 54.55, 36.93], "margin": 0.01,
+                "assetBytes": sum(entry["bytes"] for entry in files.values()),
+            }],
+        }
+        (stage / "regions.json").write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
         stage.rename(destination)
     return manifest
 

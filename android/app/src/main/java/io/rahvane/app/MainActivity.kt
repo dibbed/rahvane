@@ -54,6 +54,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var activityResumed = false
     private var speechPreview: SpeechPreview? = null
     private var speechStatus by mutableStateOf("")
+    private var nightMode by mutableStateOf(false)
 
     private fun stopSpeechPreview() {
         speechPreview?.stop()
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        nightMode = getPreferences(MODE_PRIVATE).getBoolean("night-mode", false)
         MapLibre.getInstance(this)
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
@@ -143,7 +146,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = PlannerColors) {
+                MaterialTheme(colorScheme = if (nightMode) PlannerNightColors else PlannerColors) {
                     Planner()
                 }
             }
@@ -320,7 +323,11 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Planner() {
         var useOffline by remember { mutableStateOf(BuildConfig.OFFLINE_ROUTING) }
-        val offlinePlanner = remember { OfflinePlanner(this) }
+        val regions = remember {
+            runCatching { OfflinePlanner.regions(this) }.getOrDefault(emptyList())
+        }
+        var activeRegion by remember { mutableStateOf(regions.firstOrNull()) }
+        val offlinePlanner = remember(activeRegion) { OfflinePlanner(this, activeRegion) }
         var base by remember { mutableStateOf(if (BuildConfig.DEBUG) "http://10.0.2.2:8000" else "") }
         var token by remember { mutableStateOf("") }
         var origin by remember { mutableStateOf(if (BuildConfig.DEBUG || BuildConfig.OFFLINE_ROUTING) "36.84000, 54.43000" else "") }
@@ -335,6 +342,17 @@ class MainActivity : ComponentActivity() {
         var preferNearby by remember { mutableStateOf(false) }
         var offlineSearch by remember { mutableStateOf(false) }
         val placeCache = remember { PlaceCache(filesDir) }
+        val favoriteStore = remember { FavoriteStore(filesDir) }
+        var favorites by remember { mutableStateOf(emptyList<Favorite>()) }
+        var favoritesOpen by remember { mutableStateOf(false) }
+        var favoriteName by remember { mutableStateOf("") }
+        var favoriteError by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            try {
+                favorites = withContext(Dispatchers.IO) { favoriteStore.read() }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { favoriteError = true }
+        }
         var places by remember { mutableStateOf(emptyList<Place>()) }
         var plan by remember { mutableStateOf<Plan?>(null) }
         var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -389,6 +407,18 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(plan, selected, origin, destination, mapReady) {
             if (mapReady) updateMap(plan, selected, parseCoordinate(origin), parseCoordinate(destination))
+        }
+        LaunchedEffect(nightMode, mapReady) {
+            if (mapReady) {
+                style?.getLayerAs<BackgroundLayer>("background")?.setProperties(
+                    backgroundColor(if (nightMode) "#18251f" else "#e9eee7"))
+                style?.getLayerAs<LineLayer>("roads")?.setProperties(
+                    lineColor(if (nightMode) "#42594b" else "#B6C7BB"))
+                style?.getLayerAs<LineLayer>("alternates")?.setProperties(
+                    lineColor(if (nightMode) "#829bb8" else "#718aaa"))
+                style?.getLayerAs<LineLayer>("selected")?.setProperties(
+                    lineColor(if (nightMode) "#8EDABB" else "#196b50"))
+            }
         }
         LaunchedEffect(roadData, mapReady) {
             if (mapReady) {
@@ -453,7 +483,7 @@ class MainActivity : ComponentActivity() {
                 } finally { busy = false }
             }
         }
-        LaunchedEffect(useOffline) {
+        LaunchedEffect(useOffline, activeRegion) {
             if (useOffline) {
                 busy = true
                 try {
@@ -480,9 +510,9 @@ class MainActivity : ComponentActivity() {
                 messageIsError = true
                 message = "مبدا و مقصد معتبر و متفاوت انتخاب کنید."
             } else if (useOffline) {
-                if (!inOfflineRegion(a) || !inOfflineRegion(b)) {
+                if (activeRegion?.contains(a) != true || activeRegion?.contains(b) != true) {
                     messageIsError = true
-                    message = "نقطه خارج از محدوده آزمایشی گرگان است."
+                    message = "نقطه خارج از محدوده آزمایشی ${activeRegion?.name ?: "نقشه"} است."
                 } else launchRequest({
                     offlinePlanner.plan(a, b)
                 }, local = true) {
@@ -509,7 +539,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.weight(1f)) {
                         Text("راه‌وانه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary)
-                        Text(if (useOffline) "گرگان آفلاین • نقشه ۱۴ آذر ۱۴۰۵" else "برنامه‌ریز مسیر • نسخه آزمایشی", style = MaterialTheme.typography.labelMedium,
+                        Text(if (useOffline) "${activeRegion?.name ?: "نقشه"} آفلاین • ${activeRegion?.date?.let(::localDigits).orEmpty()}" else "برنامه‌ریز مسیر • نسخه آزمایشی", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(enabled = !busy, onClick = {
@@ -549,7 +579,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text(if (mapPicking) (if (targetOrigin) "مبدا را روی نقشه لمس کنید" else "مقصد را روی نقشه لمس کنید")
                                 else if (roadData == null) "نقشه پایه هنوز دریافت نشده است."
-                                else if (useOffline) "نقشه آفلاین گرگان"
+                                else if (useOffline) "نقشه آفلاین ${activeRegion?.name.orEmpty()}"
                                 else if (showingOfflineMap) "نقشه ذخیره‌شده؛ احتمال قدیمی بودن" else "معابر نقشه محلی",
                                 modifier = Modifier.padding(8.dp).testTag("roads-status"),
                                 style = MaterialTheme.typography.labelMedium)
@@ -567,8 +597,19 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (settingsOpen) {
+                                    SectionHeading("ظاهر برنامه")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Switch(checked = nightMode, enabled = !busy, modifier = Modifier.testTag("night-mode"),
+                                            onCheckedChange = {
+                                                nightMode = it
+                                                getPreferences(MODE_PRIVATE).edit().putBoolean("night-mode", it).apply()
+                                            })
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("حالت شب")
+                                    }
+                                    HorizontalDivider()
                                     if (BuildConfig.OFFLINE_ROUTING) {
-                                        SectionHeading("موتور مسیریابی", "بسته ثابت گرگان؛ ترافیک زنده ندارد.")
+                                        SectionHeading("موتور مسیریابی", "بسته‌های محلی؛ ترافیک زنده ندارند.")
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Switch(checked = useOffline, enabled = !busy, modifier = Modifier.testTag("offline-routing"),
                                                 onCheckedChange = {
@@ -582,6 +623,22 @@ class MainActivity : ComponentActivity() {
                                                 })
                                             Spacer(Modifier.width(8.dp))
                                             Text("مسیریابی روی گوشی")
+                                        }
+                                        SectionHeading("بسته‌های نصب‌شده", "بسته‌های داخل APK از همین صفحه انتخاب می‌شوند؛ دانلود شهر جدید فعال نیست.")
+                                        for (region in regions) {
+                                            FilterChip(selected = region == activeRegion, enabled = !busy, onClick = {
+                                                if (region != activeRegion || !useOffline) {
+                                                    activeRegion = region
+                                                    plan = null
+                                                    places = emptyList()
+                                                    roadData = null
+                                                    message = ""
+                                                    useOffline = true
+                                                }
+                                            }, label = {
+                                                Text(region.name + " · " + localDigits(region.date) + " · " +
+                                                    localDigits(String.format(Locale.US, "%.1f", region.assetBytes / 1e6)) + " MB")
+                                            }, modifier = Modifier.testTag("region-" + region.id))
                                         }
                                         Text("© OpenStreetMap contributors · ODbL 1.0", style = MaterialTheme.typography.bodySmall)
                                     }
@@ -647,7 +704,7 @@ class MainActivity : ComponentActivity() {
                                         Text("نقشه و مکان‌های گرگان در بسته نصب قرار دارند. برای محاسبه مسیر به سرور یا توکن نیاز نیست.")
                                     }
                                 } else {
-                                    if (useOffline) Text("پوشش آزمایشی گرگان؛ مبدا و مقصد باید داخل محدوده باشند.",
+                                    if (useOffline) Text("پوشش آزمایشی ${activeRegion?.name ?: "نقشه"}؛ مبدا و مقصد باید داخل محدوده باشند.",
                                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("offline-coverage"))
                                     SectionHeading("مسیر شما", "مبدا و مقصد را وارد یا روی نقشه انتخاب کنید.")
                                     OutlinedTextField(origin, { locationRequest?.cancel(); locationRequest = null; gpsStatus = ""; origin = it; originName = ""; plan = null; places = emptyList(); message = "" }, label = { Text("مبدا (عرض، طول)") },
@@ -678,6 +735,50 @@ class MainActivity : ComponentActivity() {
                                     HorizontalDivider()
                                     OutlinedButton(enabled = !busy, onClick = { searchOpen = !searchOpen; if (!searchOpen) mapPicking = false }, modifier = Modifier.fillMaxWidth().testTag("search-toggle")) {
                                         Text(if (searchOpen) "بستن جستجوی مکان" else "جستجو و انتخاب روی نقشه")
+                                    }
+                                    OutlinedButton(enabled = !busy, onClick = { favoritesOpen = !favoritesOpen },
+                                        modifier = Modifier.fillMaxWidth().testTag("favorites-toggle")) {
+                                        Text(if (favoritesOpen) "بستن علاقه‌مندی‌ها" else "مکان‌های موردعلاقه")
+                                    }
+                                    if (favoritesOpen) {
+                                        SectionHeading("مکان‌های موردعلاقه", "فقط مکان‌هایی که خودتان ذخیره می‌کنید، در گوشی می‌مانند.")
+                                        if (favoriteError) Text("فایل علاقه‌مندی‌ها قابل خواندن نیست؛ ابتدا آن را پاک کنید.")
+                                        OutlinedTextField(favoriteName, { favoriteName = it.filterNot { c -> c.isISOControl() }.take(80) },
+                                            label = { Text("نام مقصد") }, singleLine = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("favorite-name"))
+                                        OutlinedButton(enabled = !busy && !favoriteError && favorites.size < MAX_FAVORITES &&
+                                            favoriteName.isNotBlank() && parseCoordinate(destination) != null,
+                                            onClick = {
+                                                val point = parseCoordinate(destination) ?: return@OutlinedButton
+                                                val next = (favorites + Favorite(favoriteName.trim(), point)).distinct()
+                                                launchRequest({ favoriteStore.save(next) }, local = true) {
+                                                    favorites = next
+                                                    favoriteName = ""
+                                                }
+                                            }, modifier = Modifier.fillMaxWidth().testTag("favorite-save")) { Text("ذخیره مقصد فعلی") }
+                                        for ((index, item) in favorites.withIndex()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f).testTag("favorite-$index"),
+                                                    onClick = {
+                                                        destination = format(item.point)
+                                                        destinationName = item.name
+                                                        plan = null
+                                                        places = emptyList()
+                                                        message = ""
+                                                        favoritesOpen = false
+                                                    }) { Text(item.name) }
+                                                TextButton(enabled = !busy, onClick = {
+                                                    val next = favorites.filterNot { it == item }
+                                                    launchRequest({ favoriteStore.save(next) }, local = true) { favorites = next }
+                                                }) { Text("حذف") }
+                                            }
+                                        }
+                                        if (favoriteError || favorites.isNotEmpty()) OutlinedButton(enabled = !busy, onClick = {
+                                            launchRequest({ favoriteStore.deleteAll() }, local = true) {
+                                                favorites = emptyList()
+                                                favoriteError = false
+                                            }
+                                        }) { Text("پاک کردن همه علاقه‌مندی‌ها") }
                                     }
                                     if (searchOpen) {
                                         SectionHeading("جستجو و انتخاب", "ابتدا مشخص کنید کدام نقطه را می‌خواهید تغییر دهید.")

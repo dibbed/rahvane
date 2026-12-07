@@ -30,6 +30,9 @@ def test_pack_removes_network_graph_paths_and_hashes_assets(tmp_path):
     assert snapshot["source"] == "openstreetmap"
     assert snapshot["places"][0]["name"] == "Fixture"
     assert (destination / "gorgan" / "NOTICE.txt").is_file()
+    region = json.loads((destination / "regions.json").read_text(encoding="utf-8"))["regions"][0]
+    assert region["id"] == manifest["region"]
+    assert region["assetBytes"] == sum(entry["bytes"] for entry in manifest["files"].values())
     with pytest.raises(ValueError):
         pack(work, destination)
 

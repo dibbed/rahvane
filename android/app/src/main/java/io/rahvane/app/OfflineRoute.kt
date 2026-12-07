@@ -3,7 +3,7 @@ package io.rahvane.app
 import org.json.JSONObject
 
 internal fun inOfflineRegion(point: Coordinate) =
-    point.lat in 36.76..36.92 && point.lon in 54.33..54.54
+    GORGAN.contains(point)
 
 internal fun decodeOfflineShape(encoded: String): List<Coordinate> {
     require(encoded.length in 2..2_000_000)
@@ -33,8 +33,10 @@ internal fun decodeOfflineShape(encoded: String): List<Coordinate> {
     return points
 }
 
-internal fun offlinePlan(trip: JSONObject, origin: Coordinate, destination: Coordinate): Plan {
-    require(inOfflineRegion(origin) && inOfflineRegion(destination) && origin != destination)
+internal fun offlinePlan(
+    trip: JSONObject, origin: Coordinate, destination: Coordinate, region: OfflineRegion = GORGAN,
+): Plan {
+    require(region.contains(origin) && region.contains(destination) && origin != destination)
     val summary = trip.getJSONObject("summary")
     val distance = summary.getDouble("length") * 1000
     val time = summary.getDouble("time")
@@ -42,7 +44,7 @@ internal fun offlinePlan(trip: JSONObject, origin: Coordinate, destination: Coor
     val legs = trip.getJSONArray("legs")
     require(legs.length() == 1)
     val points = decodeOfflineShape(legs.getJSONObject(0).getString("shape"))
-    require(points.all { it.lat in 36.75..36.93 && it.lon in 54.32..54.55 })
+    require(points.all { region.contains(it, interior = false) })
     require(separation(origin, points.first()) <= 100 && separation(destination, points.last()) <= 100)
     val route = Route("valhalla_offline", distance, time, points)
     return Plan(listOf(route), listOf(RankedRoute(0, time)), "only_candidate")

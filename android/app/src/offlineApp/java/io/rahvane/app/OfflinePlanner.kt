@@ -13,12 +13,17 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class OfflinePlanner(context: Context) {
+internal class OfflinePlanner(context: Context, private val region: OfflineRegion? = GORGAN) {
+    companion object {
+        fun regions(context: Context): List<OfflineRegion> =
+            parseRegions(boundedRead(context.assets.open("regions.json"), 32_000))
+    }
+    private val activeRegion get() = requireNotNull(region)
     private val context = context.applicationContext
     private val assets = this.context.assets
     private val manifest by lazy {
-        JSONObject(boundedRead(assets.open("gorgan/manifest.json"), 256_000)).also {
-            require(it.getString("region") == "gorgan-261205")
+        JSONObject(boundedRead(assets.open("${activeRegion.directory}/manifest.json"), 256_000)).also {
+            require(it.getString("region") == activeRegion.id)
             require(it.getJSONObject("files").length() in 4..1000)
         }
     }
@@ -28,7 +33,7 @@ internal class OfflinePlanner(context: Context) {
         val expected = manifest.getJSONObject("files").getJSONObject(relative)
         val size = expected.getInt("bytes")
         require(size in 1..limit)
-        val bytes = assets.open("gorgan/$relative").use { input ->
+        val bytes = assets.open("${activeRegion.directory}/$relative").use { input ->
             val output = java.io.ByteArrayOutputStream(size)
             val buffer = ByteArray(8192)
             while (true) {
@@ -52,7 +57,7 @@ internal class OfflinePlanner(context: Context) {
 
     @Synchronized
     fun plan(origin: Coordinate, destination: Coordinate): Plan {
-        require(inOfflineRegion(origin) && inOfflineRegion(destination) && origin != destination)
+        require(activeRegion.contains(origin) && activeRegion.contains(destination) && origin != destination)
         val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "gorgan-").toFile()
         try {
             val files = manifest.getJSONObject("files")
@@ -83,7 +88,7 @@ internal class OfflinePlanner(context: Context) {
                 val result = engine.route(request) as ValhallaResponse.Json
                 val trip = JSONObject(moshi.adapter(RouteResponse::class.java).toJson(result.jsonResponse))
                     .getJSONObject("trip")
-                offlinePlan(trip, origin, destination)
+                offlinePlan(trip, origin, destination, activeRegion)
             }
         } finally {
             root.deleteRecursively()
