@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import secrets
@@ -18,11 +19,15 @@ from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
 
+MAX_ROAD_BYTES = 8_000_000
+MAX_ROAD_FEATURES = 100_000
+MAX_ROAD_VERTICES = 250_000
+
 
 def load_roads(path: str) -> bytes:
     with Path(path).open("rb") as file:
-        body = file.read(8_000_001)
-    if len(body) > 8_000_000:
+        body = file.read(MAX_ROAD_BYTES + 1)
+    if len(body) > MAX_ROAD_BYTES:
         raise ValueError("Local road map exceeds size limit")
     data = json.loads(body)
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
@@ -30,20 +35,57 @@ def load_roads(path: str) -> bytes:
     features = data.get("features")
     if not isinstance(features, list) or not features:
         raise ValueError("Empty road map")
+    if len(features) > MAX_ROAD_FEATURES:
+        raise ValueError("Local road map exceeds feature limit")
+    vertices = 0
     for item in features:
         if not isinstance(item, dict) or item.get("type") != "Feature":
             raise ValueError("Invalid road feature")
         geometry = item.get("geometry")
         if not isinstance(geometry, dict) or geometry.get("type") != "LineString":
             raise ValueError("Expected road linework")
+        line = geometry.get("coordinates")
+        if not isinstance(line, list) or len(line) < 2:
+            raise ValueError("Expected a road line with at least two positions")
+        vertices += len(line)
+        if vertices > MAX_ROAD_VERTICES:
+            raise ValueError("Local road map exceeds vertex limit")
+        for position in line:
+            if not isinstance(position, list) or len(position) != 2:
+                raise ValueError("Expected longitude and latitude")
+            lon, lat = position
+            if (type(lon) not in (int, float) or not -180 <= lon <= 180
+                    or type(lat) not in (int, float) or not -90 <= lat <= 90):
+                raise ValueError("Invalid road coordinates")
     return body
+
+
+async def valhalla_available(client: httpx.AsyncClient, url: str) -> bool:
+    body = bytearray()
+    try:
+        async with asyncio.timeout(1), client.stream("GET", url) as response:
+            if response.status_code != 200:
+                return False
+            async for chunk in response.aiter_bytes(chunk_size=8193):
+                if len(body) + len(chunk) > 8192:
+                    return False
+                body.extend(chunk)
+        status = json.loads(body)
+    except (TimeoutError, httpx.HTTPError, ValueError):
+        return False
+
+    if not isinstance(status, dict):
+        return False
+    version = status.get("version")
+    modified = status.get("tileset_last_modified")
+    return isinstance(version, str) and bool(version.strip()) and type(modified) is int and modified > 0
 
 
 def create_app(
     *, token: str | None = None, valhalla_url: str | None = None,
     places_path: str | None = None, trips_path: str | None = None,
     max_body_bytes: int = 16_384, requests_per_minute: int = 120,
-    roads_path: str | None = None
+    roads_path: str | None = None, guidance_country: str | None = None
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -53,8 +95,10 @@ def create_app(
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            providers = [Valhalla(client, valhalla_url)] if valhalla_url else []
+            providers = [Valhalla(client, valhalla_url, guidance_country=guidance_country)] if valhalla_url else []
             app.state.router = Router(providers)
+            app.state.valhalla_client = client
+            app.state.readiness_probe = asyncio.Lock()
             app.state.places = PlaceIndex.load(places_path) if places_path else None
             app.state.trips = TripStore(Path(trips_path)) if trips_path else None
             app.state.roads = load_roads(roads_path) if roads_path else None
@@ -82,6 +126,21 @@ def create_app(
     @app.get("/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/ready", include_in_schema=False)
+    async def ready(request: Request):
+        available = False
+        probe = request.app.state.readiness_probe
+        if valhalla_url and not probe.locked():
+            async with probe:
+                available = await valhalla_available(
+                    request.app.state.valhalla_client, valhalla_url.rstrip("/") + "/status"
+                )
+        return JSONResponse(
+            {"status": "ready" if available else "not ready"},
+            status_code=200 if available else 503,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/v1/routes", response_model=RouteResult, dependencies=[Depends(authorize)])
     async def routes(body: RouteRequest, request: Request):
@@ -150,4 +209,5 @@ app = create_app(
     places_path=os.getenv("RAHVANE_PLACES_PATH"),
     trips_path=os.getenv("RAHVANE_TRIPS_PATH"),
     roads_path=os.getenv("RAHVANE_ROADS_PATH"),
+    guidance_country=os.getenv("RAHVANE_GUIDANCE_COUNTRY") or None,
 )

@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The first development slice supports an operator-managed Valhalla instance. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
+The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android planner. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
@@ -12,7 +12,7 @@ Python 3.12+ and uv are required.
 uv sync --locked
 uv run pytest -q
 uv run ruff check .
-uv run uvicorn rahvane.api:app --host 127.0.0.1
+uv run uvicorn rahvane.api:app --host 127.0.0.1 --no-access-log
 ```
 
 Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Valhalla server with a built routing graph. Export these variables in the shell before starting the API. The example environment file is documentation, not automatically loaded.
@@ -44,7 +44,7 @@ Run the experimental median-bias baseline on lawfully obtained, consented observ
 uv run python -m scripts.evaluate_eta --input data/trips.json --cutoff 2026-01-10T00:00:00Z
 ```
 
-See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. No travel data is collected by the API, and evaluation does not change live routing.
+See [evaluation protocol](docs/eta-evaluation.md) for the observation format and split rules. Opt-in trip timing is disabled by default, and evaluation does not change live routing.
 
 ## Web client
 
@@ -52,6 +52,33 @@ The local Persian route planner uses React, TypeScript and MapLibre. See [web se
 
 For permitted offline MCP responses, see [MCP imports](docs/mcp-import.md).
 
+## Android planner
+
+See [Android setup and feature boundaries](docs/android.md). Android can show
+a qualified pre-trip preview of supported maneuvers when enabled by the
+operator. This is not live voice guidance, on-device route calculation or
+validated navigation while driving.
+
+For development evidence, see the [local workload benchmark](docs/routing-benchmark.md)
+and [desktop offline graph check](docs/offline-routing.md). Neither is a
+production or on-device performance claim.
+
 ## Opt-in evaluation
 
 See [trip recording](docs/trips.md) for the disabled-by-default local timing store and export. See [API limits](docs/security.md) for local security boundaries.
+
+
+### Container smoke test
+
+Run `bash scripts/docker_smoke.sh` from the repository root on Linux with
+Docker and curl installed. It builds and starts the API with a synthetic
+read-only map on loopback, checks non-root execution and bearer authorization,
+and verifies request URLs are not written to the default container logs.
+The fixture has no routing engine and does not cover live routes.
+
+`/health` reports process liveness. `/ready` returns 503 when no Valhalla
+instance is configured or its non-verbose `/status` response is unavailable
+or invalid. Probes are time- and size-bounded, with only one active per API
+process. A successful response does **not** qualify the graph or prove a
+route can be calculated. Restrict probe access to internal monitoring at the
+ingress and use the graph qualification check before serving routes.

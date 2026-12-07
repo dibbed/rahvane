@@ -46,3 +46,39 @@ def test_invalid_map_fails_startup(tmp_path):
                 pytest.fail("Invalid map loaded")
 
     asyncio.run(run())
+
+@pytest.mark.parametrize("line", [
+    [], [[54, 36]], [[54, 36], [180.001, 36]], [[54, 36], [55, -90.001]],
+    [[54, 36], [55, float("nan")]], [[54, 36], [float("inf"), 35]],
+    [[54, 36], [10**400, 35]], [[54, 36], [True, 35]], [[54, 36], ["55", 35]],
+    [[54, 36], [55]], [[54, 36], [55, 35, 10]], [[54, 36], None],
+])
+def test_invalid_road_coordinates_fail_startup(tmp_path, line):
+    path = tmp_path / "roads.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "LineString", "coordinates": line}},
+    ]}), encoding="utf-8")
+
+    async def run():
+        app = create_app(token="test", roads_path=str(path))
+        with pytest.raises(ValueError):
+            async with app.router.lifespan_context(app):
+                pytest.fail("Invalid road coordinates loaded")
+
+    asyncio.run(run())
+
+
+def test_road_map_has_shared_vertex_limit(tmp_path):
+    path = tmp_path / "roads.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[0, 0]] * n}}
+        for n in (125_000, 125_001)
+    ]}), encoding="utf-8")
+
+    async def run():
+        app = create_app(token="test", roads_path=str(path))
+        with pytest.raises(ValueError, match="vertex"):
+            async with app.router.lifespan_context(app):
+                pytest.fail("Oversized road map loaded")
+
+    asyncio.run(run())

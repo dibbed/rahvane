@@ -41,3 +41,35 @@ The command writes aggregate results to stdout without trip identifiers. It make
 Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, uncertainty interval, route-choice experiment or significance test yet. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
 
 The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
+
+## Proposed pilot safeguards
+
+Keep collection disabled unless a separate pilot is approved. The current
+backend enables the local store only if `RAHVANE_TRIP_DB` is set. Explain
+exactly which timing fields are kept and how participants can omit or delete
+a trip. No location trail, coordinates or user identity are stored in the
+trip table, but timing records are still sensitive.
+
+The current clock starts when the start request reaches the server and stops
+at completion. Delayed taps, stops and route deviations can distort the
+elapsed time; adherence is self-reported, so this is not pure driving time.
+Restrict local SQLite and export access. Purging runs on startup/use, not
+on a wall-clock schedule. Arrange a local purge job separately if real data
+are enabled. The database uses a 30-day cutoff from the start timestamp;
+export copies are not purged by the code.
+
+Before reviewing holdout outcomes, document eligibility, the temporal cutoff
+and the minimum meaningful improvement. Report unique trips and excluded
+crossings. Estimate uncertainty over paired trips if the sample supports it;
+account for repeat-trip clustering where known. Do not collect user or route
+identifiers simply to build another split; that requires separate design
+review. Do not enable correction from synthetic evidence or a single small
+split.
+
+## Synthetic smoke run
+
+On five fabricated rows (two training, two holdout, one crossing), the CLI
+excluded one crossing. With a temporary gate of two training trips it returned
+a +45 s correction, with holdout MAE 45 s unadjusted and 5 s adjusted. With
+the default gate of 20 it omitted the adjustment. This is a contrived smoke
+test of arithmetic and time splitting, not evidence of improved ETA.

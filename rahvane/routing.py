@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rahvane.comparison import Comparison, compare_routes
+from rahvane.guidance import GuidancePreview, parse_guidance
 from rahvane.ranking import Ranking, rank_routes
 
 
@@ -23,6 +24,7 @@ class RouteRequest(BaseModel):
     destination: Point
     alternates: int = Field(default=1, ge=0, le=2, strict=True)
     compare_geometry: bool = Field(default=False, strict=True)
+    include_guidance: bool = Field(default=False, strict=True)
     distance_penalty_s_per_km: float = Field(default=0, ge=0, le=300, strict=True)
 
     @model_validator(mode="after")
@@ -46,6 +48,7 @@ class Route(BaseModel):
     received_at: datetime
     traffic_status: Literal["unknown"] = "unknown"
     restrictions_status: Literal["unknown"] = "unknown"
+    guidance: GuidancePreview | None = None
 
 
 Status = Literal["ok", "timeout", "rate_limited", "unavailable", "invalid_response", "no_route"]
@@ -104,11 +107,17 @@ def validate_route(route: Route, request: RouteRequest) -> None:
 class Valhalla:
     name = "valhalla"
 
-    def __init__(self, client: httpx.AsyncClient, base_url: str):
+    def __init__(
+        self, client: httpx.AsyncClient, base_url: str, *, guidance_country: str | None = None
+    ):
+        if guidance_country not in (None, "IR"):
+            raise ValueError("Unsupported guidance country")
+        self.guidance_country = guidance_country
         self.client = client
         self.url = base_url.rstrip("/") + "/route"
 
     async def routes(self, request: RouteRequest) -> list[Route]:
+        include_guidance = request.include_guidance and self.guidance_country == "IR"
         try:
             async with self.client.stream(
                 "POST",
@@ -120,6 +129,7 @@ class Valhalla:
                     "format": "osrm",
                     "shape_format": "geojson",
                     "alternates": request.alternates,
+                    "steps": include_guidance,
                 },
             ) as response:
                 if response.status_code == 429:
@@ -155,6 +165,17 @@ class Valhalla:
                     received_at=received_at,
                 )
                 validate_route(route, request)
+                if include_guidance:
+                    try:
+                        preview = parse_guidance(item)
+                        if (
+                            distance_m(preview.steps[0].location, route.geometry[0]) <= 20
+                            and distance_m(preview.steps[-1].location, route.geometry[-1]) <= 20
+                        ):
+                            route.guidance = preview
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        # A missing or malformed preview must not invent instructions.
+                        pass
                 routes.append(route)
             return routes
         except httpx.TimeoutException as exc:

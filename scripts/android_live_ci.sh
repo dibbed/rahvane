@@ -38,5 +38,6 @@ for i in $(seq 1 30); do
   sleep 1
 done
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/health
+curl --silent --fail --max-time 3 http://127.0.0.1:8000/ready
 cd android
 bash gradlew --no-daemon :app:connectedDebugAndroidTest
