@@ -106,3 +106,14 @@ def test_persian_numbered_places_do_not_match_different_numbers():
     assert [p.name for p in index.search("۱۲ کوچه")] == ["کوچه ۱۲"]
     assert index.search("کوچه ۲") == []
     assert len(index.search("کوچ")) == len(names)
+
+
+def test_compound_road_numbers_are_not_component_numbers():
+    names = ("رازی ۱", "رازی ۱۶", "رازی 16/1", "رازی 1 / 6")
+    index = PlaceIndex([
+        {"name": name, "point": {"lat": 36.84, "lon": 54.43}}
+        for name in names
+    ])
+    assert [place.name for place in index.search("رازی ۱")] == ["رازی ۱"]
+    assert [place.name for place in index.search("رازی ۱۶")] == ["رازی ۱۶"]
+    assert [place.name for place in index.search("رازي ۱۶ / ۱")] == ["رازی 16/1"]
