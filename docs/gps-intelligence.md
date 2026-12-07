@@ -26,8 +26,8 @@ traffic, learned speed, or time spent stopped.
 
 The existing session clears evidence on pause, signal loss and route
 replacement. Probable arrival is still only a geometric end-of-route
-candidate. Local native maneuver timing does not authorize live spoken
-turns. Native graph map matching is not enabled in the foreground
+candidate. Local native maneuver timing alone does not authorize live spoken
+turns; see the separately gated anticipatory [voice cues](offline-voice-guidance.md). Native graph map matching is not enabled in the foreground
 session. The pinned mobile wrapper has a reported native stack-overflow
 risk for long traces (Rallista/valhalla-mobile issue 89); the pinned API is therefore exercised only through a debug-only
 qualification method. It accepts 3–8 samples, 20–350 metres total trace

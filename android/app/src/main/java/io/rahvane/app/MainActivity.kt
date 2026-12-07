@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     private fun publishNavigation() {
         navigation = navigationSession.snapshot
+        updateLiveVoice()
     }
     private var previewFreshUntilNs by mutableLongStateOf(0L)
     private var activityResumed = false
@@ -94,6 +95,48 @@ class MainActivity : ComponentActivity() {
     private var speechPreview: SpeechPreview? = null
     private var speechStatus by mutableStateOf("")
     private var nightMode by mutableStateOf(false)
+    private val liveVoice = LiveVoiceGuide()
+    private var liveSpeaker: SpeechPreview? = null
+    private var activeCue: LiveCue? = null
+    private var liveVoiceEnabled by mutableStateOf(false)
+    private var liveVoiceVolume by mutableFloatStateOf(0.8f)
+    private var liveVoiceStatus by mutableStateOf("")
+
+    private fun stopLiveVoice() {
+        liveSpeaker?.stop()
+        liveSpeaker = null
+        activeCue = null
+        liveVoice.clearEvidence()
+        liveVoiceStatus = ""
+    }
+
+    private fun updateLiveVoice() {
+        if (!BuildConfig.VOICE_PREVIEW || !activityResumed || !liveVoiceEnabled || liveVoiceVolume <= 0f) {
+            stopLiveVoice()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val previous = activeCue
+        if (previous != null && !liveVoice.current(previous, navigation, now)) {
+            liveSpeaker?.stop()
+            liveSpeaker = null
+            activeCue = null
+            liveVoiceStatus = ""
+        }
+        val cue = liveVoice.next(navigation, now) ?: return
+        liveSpeaker?.stop()
+        activeCue = cue
+        liveVoiceStatus = cue.text
+        liveSpeaker = SpeechPreview(this).also { speaker ->
+            speaker.play(cue.text, liveVoiceVolume, eligible = {
+                activityResumed && liveVoiceEnabled && activeCue === cue &&
+                    liveVoice.current(cue, navigation, SystemClock.elapsedRealtime())
+            }) { status ->
+                if (activeCue === cue) liveVoiceStatus = cue.text + "\n" + status
+            }
+        }
+    }
+
 
     private fun stopSpeechPreview() {
         speechPreview?.stop()
@@ -265,6 +308,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopGpsPreview() {
+        stopLiveVoice()
+        liveVoice.reset()
+        liveVoiceEnabled = false
+        liveVoiceStatus = ""
         stopSpeechPreview()
         gpsPreview.stop()
         navigationSession.stop()
@@ -1197,6 +1244,29 @@ class MainActivity : ComponentActivity() {
                                             }
                                             if (navigation.rerouting) Text("در حال محاسبه مسیر جدید؛ تخمین قبلی معتبر نیست.",
                                                 modifier = Modifier.testTag("reroute-active"))
+                                            if (BuildConfig.VOICE_PREVIEW && useOffline && navigation.phase in listOf(NavigationPhase.RUNNING, NavigationPhase.PAUSED, NavigationPhase.ARRIVED)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Checkbox(checked = liveVoiceEnabled,
+                                                        enabled = navigation.phase == NavigationPhase.RUNNING || liveVoiceEnabled,
+                                                        onCheckedChange = {
+                                                            liveVoiceEnabled = it
+                                                            if (!it) { stopLiveVoice(); liveVoiceStatus = "" }
+                                                            else updateLiveVoice()
+                                                        }, modifier = Modifier.testTag("live-voice"))
+                                                    Text("اعلام صوتی آزمایشی فارسی آفلاین", modifier = Modifier.weight(1f))
+                                                }
+                                                if (liveVoiceEnabled) {
+                                                    Text("حجم صدای راهنما")
+                                                    Slider(value = liveVoiceVolume, onValueChange = {
+                                                        liveVoiceVolume = it
+                                                        stopLiveVoice()
+                                                    }, modifier = Modifier.testTag("live-voice-volume"))
+                                                    Text("فقط با صدای فارسی نصب‌شده و شواهد معتبر؛ دستور قطعی رانندگی نیست.",
+                                                        style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                            if (liveVoiceStatus.isNotEmpty() && liveVoiceEnabled) Text(liveVoiceStatus,
+                                                modifier = Modifier.testTag("live-voice-status"))
                                             if (previewStatus.isNotEmpty()) Text(previewStatus)
                                             if (previewActive) {
                                                 Text(if (navigation.roadContextChecked)
@@ -1237,7 +1307,7 @@ class MainActivity : ComponentActivity() {
                                                 Text(if (result.routes[selected].provider == "valhalla_offline")
                                                         "دستورهای بومی موتور برای مرور قبل از حرکت؛ جهت رانندگی مسیر به‌طور مستقل تأیید نشده است."
                                                         else "فقط برای بررسی پیش از حرکت؛ راهنمای زنده نیست.", style = MaterialTheme.typography.bodySmall)
-                                                if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy) {
+                                                if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy && !liveVoiceEnabled) {
                                                     val sample = maneuvers.drop(1).firstNotNullOfOrNull(::maneuverSpeechText)
                                                     if (sample != null) {
                                                         OutlinedButton(onClick = { playSpeechPreview(sample) }) {
@@ -1249,7 +1319,7 @@ class MainActivity : ComponentActivity() {
                                                 for ((index, step) in maneuvers.take(50).withIndex()) {
                                                     Text(localDigits((index + 1).toString()) + ". " + maneuverLabel(step),
                                                         style = MaterialTheme.typography.bodyMedium)
-                                                    if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy) {
+                                                    if (BuildConfig.VOICE_PREVIEW && !previewActive && !busy && !liveVoiceEnabled) {
                                                         maneuverSpeechText(step)?.let { sample ->
                                                             TextButton(onClick = { playSpeechPreview(sample) },
                                                                 modifier = Modifier.testTag("speak-step-$index")) { Text("پخش صوتی مرحله") }
@@ -1302,6 +1372,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         transferPause?.set(true)
         activityResumed = false
+        stopLiveVoice()
         routeOperations.retire()
         stopSpeechPreview()
         if (navigation.phase == NavigationPhase.RUNNING) pauseGpsPreview()

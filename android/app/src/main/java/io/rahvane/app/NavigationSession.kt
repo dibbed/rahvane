@@ -11,6 +11,8 @@ internal data class NavigationSnapshot(
     val heading: Double? = null,
     val roadContextChecked: Boolean = false,
     val rerouting: Boolean = false,
+    val fixElapsedMs: Long = 0L,
+    val fixAccuracyM: Double = 0.0,
 )
 
 /** Foreground-only session. The activity owns registration and lifecycle, not this state. */
@@ -78,7 +80,7 @@ internal class NavigationSession {
         latestFix = null
         activeReroute = null
         clearArrival()
-        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null, heading = null, rerouting = false)
+        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null, heading = null, rerouting = false, fixElapsedMs = 0L, fixAccuracyM = 0.0)
     }
 
     fun discardReroute() {
@@ -170,6 +172,7 @@ internal class NavigationSession {
             snapshot.pending?.takeIf { freshFix(it.second, nowMs) }
                 ?: if (gate.reserve(nowMs)) route to fix else null
         } else null
-        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending, heading = tracked.heading, rerouting = activeReroute != null)
+        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending, heading = tracked.heading, rerouting = activeReroute != null,
+            fixElapsedMs = fix.elapsedMs, fixAccuracyM = fix.accuracyM)
     }
 }

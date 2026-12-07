@@ -191,6 +191,73 @@ class OfflineAppTest {
         assertDisconnected()
     }
 
+    @Test fun replaysNativeRouteForConservativeVoiceCues() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val region = OfflinePlanner.regions(context).single { it.id == "gorgan-261205" }
+        val planner = OfflinePlanner(context, region)
+        val route = planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44)).routes.single()
+        val session = NavigationSession()
+        session.start(route, 1000, false, RoadAmbiguityIndex.fromMap(planner.roads()))
+        val guide = LiveVoiceGuide()
+        val cumulative = DoubleArray(route.geometry.size)
+        for (i in 1 until cumulative.size) {
+            cumulative[i] = cumulative[i - 1] + separation(route.geometry[i - 1], route.geometry[i])
+        }
+        val cues = mutableListOf<LiveCue>()
+        var time = 2000L
+        var distance = 0.0
+        while (distance < cumulative.last()) {
+            val end = cumulative.indexOfFirst { it > distance }
+            val fraction = (distance - cumulative[end - 1]) / (cumulative[end] - cumulative[end - 1])
+            val point = interpolate(route.geometry[end - 1], route.geometry[end], fraction)
+            // Synthetic positions sampled from the actual route, never injected into the location provider.
+            session.update(GpsFix(point, 5.0, time), time)
+            guide.next(session.snapshot, time)?.let { cue ->
+                assertTrue(guide.current(cue, session.snapshot, time))
+                cues += cue
+            }
+            distance += 20
+            time += 2000
+        }
+        val directional = cues.filter { it.key >= 0 }
+        assertTrue("Expected at least one corroborated turn on this pinned route", directional.isNotEmpty())
+        assertEquals(directional.size, directional.map { it.key }.distinct().size)
+        assertTrue(directional.all { it.text.contains("طبق مسیر پیشنهادی") })
+        android.util.Log.i("RahvaneTest", "nativeVoiceReplay directionalCues=${directional.size}")
+        assertDisconnected()
+    }
+
+    @Test fun localSpeechChecksInstalledVoiceWithNetworkDisabled() {
+        assertDisconnected()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val terminal = java.util.concurrent.CountDownLatch(1)
+        val message = java.util.concurrent.atomic.AtomicReference("")
+        lateinit var speaker: SpeechPreview
+        try {
+            instrumentation.runOnMainSync {
+                speaker = SpeechPreview(instrumentation.targetContext)
+                speaker.play("پیش‌نمایش مسیر", eligible = { false }) {
+                    error("Retired audio must not start")
+                }
+                speaker.play("پیش‌نمایش مسیر", volume = 0.3f) { status ->
+                    if (!status.contains("آماده‌سازی")) {
+                        message.set(status)
+                        terminal.countDown()
+                    }
+                }
+            }
+            assertTrue(terminal.await(20, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(message.get() in listOf("اعلام صوتی پایان یافت.",
+                "صدای فارسی آفلاین در دسترس نیست.",
+                "صدا در دسترس نیست؛ راهنمای متنی را بررسی کنید.", "پخش صوتی متوقف شد."))
+            android.util.Log.i("RahvaneTest", "offlineSpeechTerminal=" + message.get())
+            assertDisconnected()
+        } finally {
+            instrumentation.runOnMainSync { speaker.stop() }
+        }
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()

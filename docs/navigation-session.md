@@ -22,8 +22,9 @@ permission checks.
 
 Repeated local rerouting remains bounded by explicit consent, coverage,
 fresh departure evidence, a per-session budget and backoff. See
-[Smart rerouting](smart-rerouting.md). Spoken live turns and background
-navigation remain separate phases. The proximity and arrival thresholds are provisional, not validated
+[Smart rerouting](smart-rerouting.md). Experimental anticipatory voice cues are gated separately; see
+[offline voice guidance](offline-voice-guidance.md). Background navigation
+remains outside this session's scope. The proximity and arrival thresholds are provisional, not validated
 against physical trips.
 
 ## Acceptance
