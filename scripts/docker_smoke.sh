@@ -23,6 +23,18 @@ container=$(docker run --detach --publish 127.0.0.1::8000 \
   rahvane-smoke)
 test "$(docker exec "$container" id -u)" = 10001
 docker exec "$container" sh -c '! command -v uv >/dev/null 2>&1'
+docker exec "$container" /app/.venv/bin/python -c '
+import sqlite3
+import tempfile
+from pathlib import Path
+from rahvane.trips import TripStore
+with tempfile.TemporaryDirectory() as directory:
+    store = TripStore(Path(directory) / "smoke.sqlite")
+    with store.transaction() as db:
+        assert db.getconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE)
+        assert db.execute("PRAGMA trusted_schema").fetchone()[0] == 0
+        assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
+'
 test "$(docker inspect --format '{{(index .Mounts 0).RW}}' "$container")" = false
 
 url="http://$(docker port "$container" 8000/tcp)"
