@@ -106,12 +106,26 @@ and asset bytes. The original catalog packaged only Gorgan. The current developm
 is described below. The packer and UI agree on
 the catalog and each selected region must match its asset manifest.
 
-The optional hybrid mode tries the explicitly configured online server first,
-then switches to an installed region only on connection, DNS, timeout or
-no-route-to-host errors, when both endpoints are within the region. Auth,
-TLS, API status and malformed response errors are not fallback triggers.
-Local mode never silently sends a route to the network. A fallback uses the
-local map and the single native route, not a combination of providers.
+The optional hybrid mode tries the explicitly configured online server first.
+Only connection, DNS, socket timeout or no-route-to-host errors can trigger
+fallback. TLS, certificate, cancellation and API errors are excluded, including
+when identified in the cause chain of a transport error. A socket timeout
+without a more specific cause is not proof of why the connection failed.
+
+Fallback requires explicit opt-in, a zero distance penalty and both endpoints
+inside one available region. It checks installed/bundled regions only after
+an eligible online failure, preferring the selected region when it covers
+both endpoints, otherwise using the newest covering version. Separate maps
+are not treated as a connected graph. The native planner cannot honour the
+server's distance preference, so a nonzero penalty prevents fallback.
+Local mode never silently sends a route to the network. Successful fallback
+selects the local map and single native route; the user must explicitly switch
+back to online mode. There is no live provider fusion, automatic network
+switchback, cross-region routing, or active-session source migration.
+
+The disconnected emulator suite includes a loopback connection failure
+followed by native routing in the second bundled region. This is a planning
+test, not a physical network-handover or driving test.
 
 The opt-in debug package exposes foreground GPS progress. Estimates are
 proportional to initial distance and ETA, not a live ETA predictor. Ambiguous

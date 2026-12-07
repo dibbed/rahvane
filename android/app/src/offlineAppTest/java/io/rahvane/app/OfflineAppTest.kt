@@ -115,6 +115,24 @@ class OfflineAppTest {
         assertDisconnected()
     }
 
+    @Test fun hybridRoutesInSecondRegionAfterRealConnectionFailure() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val regions = OfflinePlanner.regions(context)
+        val preferred = regions.single { it.id == "gorgan-261205" }
+        val origin = Coordinate(36.907, 54.881)
+        val destination = Coordinate(36.912, 54.892)
+        val api = RouteApi("http://127.0.0.1:1", "fixture", true)
+        val result = planWithFallback(true, preferred, origin, destination, 0,
+            { regions.filter { OfflinePlanner.available(context, it) } },
+            { api.plan(origin, destination, 0) },
+            { region -> OfflinePlanner(context, region).plan(origin, destination) })
+        assertEquals("aliabad-261205", result.fallbackRegion?.id)
+        assertEquals("valhalla_offline", result.plan.routes.single().provider)
+        assertTrue(result.plan.routes.single().distance > 0)
+        assertDisconnected()
+    }
+
     @Test fun replaysNativeRouteWithLocalGeometryAndTiming() {
         assertDisconnected()
         val context = InstrumentationRegistry.getInstrumentation().targetContext

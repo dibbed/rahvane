@@ -53,20 +53,54 @@ class NavigationControlsTest {
 
     @Test fun hybridFallbackNeverMasksAuthenticationOrTlsFailures() {
         val plan = Plan(listOf(route), listOf(RankedRoute(0, 120.0)))
-        val local = { plan.copy(routes = listOf(route.copy(provider = "valhalla_offline"))) }
-        assertTrue(planWithFallback(true, GORGAN, a, b, { throw ConnectException() }, local).usedFallback)
-        assertFalse(planWithFallback(true, GORGAN, a, b, { plan }, local).usedFallback)
-        assertThrows(ApiFailure::class.java) {
-            planWithFallback(true, GORGAN, a, b, { throw ApiFailure(401) }, local)
+        val local = plan.copy(routes = listOf(route.copy(provider = "valhalla_offline")))
+        fun request(error: Exception, allow: Boolean = true, penalty: Int = 0,
+                    regions: List<OfflineRegion> = listOf(GORGAN), end: Coordinate = b): HybridResult =
+            planWithFallback(allow, GORGAN, a, end, penalty, { regions },
+                { throw error }, { local })
+
+        assertEquals(GORGAN, request(ConnectException()).fallbackRegion)
+        val online = planWithFallback(true, GORGAN, a, b, 0,
+            { error("Offline packages must not be checked on online success") }, { plan },
+            { error("Offline planner must not run on online success") })
+        assertNull(online.fallbackRegion)
+        assertSame(plan, online.plan)
+        for (error in listOf(ApiFailure(401), ApiFailure(429), ApiFailure(503),
+            SSLHandshakeException("fixture"), IllegalArgumentException("fixture"),
+            java.util.concurrent.CancellationException())) {
+            assertSame(error, runCatching { request(error) }.exceptionOrNull())
         }
-        assertThrows(SSLHandshakeException::class.java) {
-            planWithFallback(true, GORGAN, a, b, { throw SSLHandshakeException("fixture") }, local)
+        val tlsTimeout = java.net.SocketTimeoutException("fixture").apply {
+            initCause(SSLHandshakeException("fixture"))
         }
-        assertThrows(ConnectException::class.java) {
-            planWithFallback(false, GORGAN, a, b, { throw ConnectException() }, local)
-        }
-        assertThrows(ConnectException::class.java) {
-            planWithFallback(true, GORGAN, a, Coordinate(35.0, 51.0), { throw ConnectException() }, local)
-        }
+        assertSame(tlsTimeout, runCatching { request(tlsTimeout) }.exceptionOrNull())
+        val transport = ConnectException()
+        assertSame(transport, runCatching { request(transport, allow = false) }.exceptionOrNull())
+        assertSame(transport, runCatching { request(transport, penalty = 50) }.exceptionOrNull())
+        assertSame(transport, runCatching { request(transport, regions = emptyList()) }.exceptionOrNull())
+        assertSame(transport, runCatching { request(transport, end = Coordinate(35.0, 51.0)) }.exceptionOrNull())
     }
+
+    @Test fun hybridFallbackSelectsOneInstalledRegionForBothEndpoints() {
+        val other = GORGAN.copy(id = "other", directory = "other", west = 54.7, east = 55.0)
+        val start = Coordinate(36.84, 54.8)
+        val end = Coordinate(36.85, 54.9)
+        val local = Plan(listOf(route.copy(provider = "valhalla_offline")), listOf(RankedRoute(0, 120.0)))
+        var attempts = 0
+        val error = ConnectException()
+        val result = planWithFallback(true, GORGAN, start, end, 0, { listOf(GORGAN, other) },
+            { throw error }, { region ->
+                assertEquals(other, region)
+                attempts++
+                local
+            })
+        assertEquals(other, result.fallbackRegion)
+        assertSame(local, result.plan)
+        assertEquals(1, attempts)
+        assertSame(error, runCatching {
+            planWithFallback(true, GORGAN, a, end, 0, { listOf(GORGAN, other) },
+                { throw error }, { error("Do not combine disconnected graphs") })
+        }.exceptionOrNull())
+    }
+
 }

@@ -756,22 +756,28 @@ class MainActivity : ComponentActivity() {
                 message = "برای محاسبه مسیر، اتصال سرور را در تنظیمات وارد کنید."
             } else {
                 val fallback = hybridFallback && BuildConfig.OFFLINE_ROUTING
-                val region = activeRegion
+                val preferred = activeRegion
+                val knownRegions = regions
                 launchRequest({
-                    val result = planWithFallback(fallback, region, a, b,
+                    var offlineRoads: RoadMap? = null
+                    val result = planWithFallback(fallback, preferred, a, b, cost,
+                        availableRegions = { knownRegions.filter { OfflinePlanner.available(this, it) } },
                         online = { RouteApi(address, secret, BuildConfig.DEBUG).plan(a, b, cost) },
-                        offline = { offlinePlanner.plan(a, b) })
-                    result to if (result.usedFallback) offlinePlanner.roads() else null
+                        offline = { region ->
+                            val planner = OfflinePlanner(this, region)
+                            planner.plan(a, b).also { offlineRoads = planner.roads() }
+                        })
+                    result to offlineRoads
                 }, operation = RouteOperation.PLANNING) {
                     @Suppress("UNCHECKED_CAST")
                     val resolved = it as Pair<HybridResult, RoadMap?>
                     val (result, offlineRoads) = resolved
-                    if (result.usedFallback) {
+                    result.fallbackRegion?.let { region ->
+                        activeRegion = region
                         useOffline = true
                         roadData = offlineRoads
-                        showingOfflineMap = true
-                        penalty = 0
-                        message = "ارتباط سرور قطع بود؛ مسیر روی گوشی محاسبه شد."
+                        showingOfflineMap = offlineRoads != null
+                        message = "ارتباط سرور برقرار نشد؛ مسیر در نقشه آفلاین ${region.name} محاسبه شد."
                     }
                     plan = result.plan
                     selected = result.plan.ranking.first().index
@@ -992,7 +998,7 @@ class MainActivity : ComponentActivity() {
                                             Spacer(Modifier.width(8.dp))
                                             Text("بازگشت به موتور آفلاین هنگام قطع اتصال")
                                         }
-                                        Text("فقط خطای شبکه و نقاط داخل بسته؛ خطای توکن یا TLS پنهان نمی‌شود.",
+                                        Text("فقط خطای ارتباطی، ترجیح فاصله صفر و پوشش هر دو نقطه در یک بسته آماده. برای بازگشت آنلاین، حالت موتور را تغییر دهید.",
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     SectionHeading("اتصال و داده‌های محلی", "توکن فقط در همین نشست نگهداری می‌شود.")
