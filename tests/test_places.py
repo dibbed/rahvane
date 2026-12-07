@@ -117,3 +117,35 @@ def test_compound_road_numbers_are_not_component_numbers():
     assert [place.name for place in index.search("رازی ۱")] == ["رازی ۱"]
     assert [place.name for place in index.search("رازی ۱۶")] == ["رازی ۱۶"]
     assert [place.name for place in index.search("رازي ۱۶ / ۱")] == ["رازی 16/1"]
+
+
+def test_nearby_places_break_ties_without_overriding_name_quality():
+    index = PlaceIndex([
+        {"name": "پارک شهر", "point": {"lat": 36.86, "lon": 54.45}},
+        {"name": "پارک شهر جدید", "point": {"lat": 36.84001, "lon": 54.43}},
+        {"name": "پارک شهر", "point": {"lat": 36.841, "lon": 54.43}},
+    ])
+    near = {"lat": 36.84, "lon": 54.43}
+    result = index.search("پارک شهر", 3, near=near)
+    assert [place.point.lat for place in result] == [36.841, 36.86, 36.84001]
+    assert [place.point.lat for place in index.search("پارک شهر", 3)] == [36.86, 36.841, 36.84001]
+
+
+def test_search_location_is_optional_and_validated(tmp_path):
+    path = tmp_path / "places.json"
+    path.write_text(json.dumps(PLACES), encoding="utf-8")
+
+    async def run():
+        app = create_app(token="test", places_path=str(path))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            headers = {"Authorization": "Bearer test"}
+            endpoint = "/v1/places/search"
+            body = {"query": "پارک شهر", "near": {"lat": 36.85, "lon": 54.44}}
+            assert (await client.post(endpoint, json=body, headers=headers)).status_code == 200
+            body["near"]["lat"] = 91
+            assert (await client.post(endpoint, json=body, headers=headers)).status_code == 422
+
+    asyncio.run(run())
