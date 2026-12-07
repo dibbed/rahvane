@@ -38,7 +38,7 @@ The command writes aggregate results to stdout without trip identifiers. It make
 
 ## Limits
 
-Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, uncertainty interval, route-choice experiment or significance test yet. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
+Temporal holdout alone does not establish generalization across users, cities or traffic conditions. There is no user-level or geographical split, route-choice experiment or significance test yet. Optional paired holdout uncertainty is described below; prediction intervals are not implemented. Provider scores may use different holdout trips and must not be interpreted as a paired provider comparison. Only within-provider raw versus corrected errors use the same observations.
 
 The test suite uses synthetic data. No real travel observations have been evaluated, and no gain in ETA accuracy has been established.
 
