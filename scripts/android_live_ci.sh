@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p data/android-ci
 work="$PWD/data/android-ci"
-curl --fail --location --max-time 90 --output "$work/monaco.osm.pbf" https://download.geofabrik.de/europe/monaco-261205.osm.pbf
+curl --fail --location --connect-timeout 10 --max-time 25 --retry 2 --retry-connrefused --retry-max-time 55 --output "$work/monaco.osm.pbf" https://download.geofabrik.de/europe/monaco-261205.osm.pbf
 echo "184d87f4c232e3b46cac6ace9f1ae5051808a845c85d59c82211c54d13258893  $work/monaco.osm.pbf" | sha256sum -c -
 printf '%s\n' 'pyvalhalla==3.8.3 --hash=sha256:7dd3277502451df842f7e13f123b607e9a8380352e80c0cdff2bc4411b5c9fea' > "$work/engine-requirements.txt"
 uv venv --python 3.12 "$work/engine"
@@ -29,7 +29,11 @@ if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   cd android
   bash gradlew --no-daemon :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineRoutingTest
-  adb logcat -d -s RahvaneOfflineProbe:I "*:S" | grep "tileBytes=" | tee "$work/offline-probe.log"
+  adb logcat -d -s RahvaneOfflineProbe:I "*:S" |
+    grep -E 'tileBytes=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
+  grep -q 'outside fixture:' "$work/offline-probe.log"
+  grep -q 'missing tiles:' "$work/offline-probe.log"
+  grep -q 'tileBytes=' "$work/offline-probe.log"
   exit
 fi
 
