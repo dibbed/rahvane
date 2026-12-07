@@ -10,6 +10,7 @@ data class Maneuver(
     val roadName: String,
     val exitNumber: Int?,
     val shapeIndex: Int? = null,
+    val durationSeconds: Double? = null,
 )
 
 fun parseManeuvers(data: JSONObject?): List<Maneuver> {
@@ -35,7 +36,8 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
                 value.toInt()
             }
             Maneuver(kind, modifier, Coordinate(position.getDouble(1), position.getDouble(0)),
-                distance.toDouble(), name, exit)
+                distance.toDouble(), name, exit, durationSeconds = step.opt("duration_s")
+                    .let { (it as? Number)?.toDouble()?.takeIf { value -> value.isFinite() && value in 0.0..604800.0 } })
         }
         require(result.first().kind == "depart" && result.last().kind == "arrive")
         result

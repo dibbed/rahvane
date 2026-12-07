@@ -115,6 +115,32 @@ class OfflineAppTest {
         assertDisconnected()
     }
 
+    @Test fun replaysNativeRouteWithLocalGeometryAndTiming() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val region = OfflinePlanner.regions(context).single { it.id == "gorgan-261205" }
+        val planner = OfflinePlanner(context, region)
+        val route = planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44)).routes.single()
+        val index = RoadAmbiguityIndex.fromMap(planner.roads())
+        assertTrue(route.maneuvers.any { it.durationSeconds != null && it.durationSeconds > 0 })
+        val progress = RouteProgress(route)
+        val estimates = route.geometry.mapIndexedNotNull { i, point ->
+            val fix = GpsFix(point, 5.0, 1000L + i)
+            progress.estimate(fix, fix.elapsedMs, RouteStatus.NEAR_ROUTE)
+        }
+        assertTrue(estimates.isNotEmpty())
+        assertTrue(estimates.all { it.remainingSeconds in 0.0..route.duration + 0.001 })
+        assertTrue(estimates.any { it.segmentBased })
+        // Actual road linework is a veto, not an oracle for the road traveled.
+        val checked = route.geometry.mapIndexedNotNull { i, point ->
+            val fix = GpsFix(point, 5.0, 1000L + i)
+            progress.estimate(fix, fix.elapsedMs, RouteStatus.NEAR_ROUTE, roads = index)
+        }
+        assertTrue(checked.isNotEmpty())
+        assertTrue(checked.size <= estimates.size)
+        assertDisconnected()
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()

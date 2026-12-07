@@ -176,7 +176,7 @@ class MainActivity : ComponentActivity() {
     private fun isMock(location: Location): Boolean =
         if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
 
-    private fun startGpsPreview(route: Route, batterySaver: Boolean, autoReroute: Boolean) {
+    private fun startGpsPreview(route: Route, batterySaver: Boolean, autoReroute: Boolean, roads: RoadAmbiguityIndex?) {
         val shape = route.geometry
         if (!BuildConfig.GPS_PREVIEW || !activityResumed || gpsPreview.isActive) return
         stopSpeechPreview()
@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
         try {
             val now = SystemClock.elapsedRealtime()
             if (!navigationSession.resume(route, now)) {
-                navigationSession.start(route, now, autoReroute)
+                navigationSession.start(route, now, autoReroute, roads)
             }
             publishNavigation()
         } catch (_: IllegalArgumentException) {
@@ -415,6 +415,15 @@ class MainActivity : ComponentActivity() {
         var viewport by remember { mutableStateOf(IntSize.Zero) }
         var roadData by remember { mutableStateOf<RoadMap?>(null) }
         val roadCache = remember { RoadCache(filesDir) }
+        var ambiguityIndex by remember(roadData, useOffline) { mutableStateOf<RoadAmbiguityIndex?>(null) }
+        LaunchedEffect(roadData, useOffline) {
+            val roads = roadData
+            if (useOffline && roads != null) {
+                ambiguityIndex = withContext(Dispatchers.IO) {
+                    runCatching { RoadAmbiguityIndex.fromMap(roads) }.getOrNull()
+                }
+            }
+        }
         var showingOfflineMap by remember { mutableStateOf(false) }
         var selected by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(BuildConfig.OFFLINE_ROUTING) }
@@ -534,14 +543,16 @@ class MainActivity : ComponentActivity() {
             message = ""
             messageIsError = false
             scope.launch {
+                var accepted = false
                 try {
                     val result = withContext(Dispatchers.IO) { action() }
-                    if (ticket == null || routeOperations.finish(ticket, activityResumed)) onSuccess(result)
+                    accepted = ticket == null || routeOperations.finish(ticket, activityResumed)
+                    if (accepted) onSuccess(result)
                     else message = "محاسبه مسیر پس از خروج از صفحه نادیده گرفته شد."
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    if (ticket != null && !routeOperations.finish(ticket, activityResumed)) return@launch
+                    if (!accepted && ticket != null && !routeOperations.finish(ticket, activityResumed)) return@launch
                     messageIsError = true
                     message = if (local && useOffline) "مسیر یا داده آفلاین در دسترس نیست؛ محدوده نقشه را بررسی کنید."
                     else if (local) "عملیات فایل نقشه ناموفق بود." else when ((error as? ApiFailure)?.status) {
@@ -1134,7 +1145,8 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.testTag("gps-preview"),
                                                 onClick = {
                                                     if (previewActive) stopGpsPreview()
-                                                    else startGpsPreview(result.routes[selected], batterySaver, useOffline && autoReroute)
+                                                    else startGpsPreview(result.routes[selected], batterySaver, useOffline && autoReroute,
+                                                        if (useOffline && result.routes[selected].provider == "valhalla_offline") ambiguityIndex else null)
                                                 },
                                             ) {
                                                 Text(when (navigation.phase) {
@@ -1151,6 +1163,16 @@ class MainActivity : ComponentActivity() {
                                                     modifier = Modifier.testTag("gps-end")) { Text("پایان پایش") }
                                             }
                                             if (previewStatus.isNotEmpty()) Text(previewStatus)
+                                            if (previewActive) {
+                                                Text(if (navigation.roadContextChecked)
+                                                    "کنترل ابهام معابر موازی با نقشه محلی فعال است."
+                                                else "فقط تطبیق هندسی با خط مسیر؛ معابر موازی بررسی نمی‌شوند.",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                navigation.heading?.let {
+                                                    Text("جهت تقریبی حرکت: " + localDigits(it.toInt().toString()) + " درجه از شمال",
+                                                        modifier = Modifier.testTag("gps-heading"), style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
                                             progressEstimate?.let { estimate ->
                                                 Surface(color = MaterialTheme.colorScheme.primaryContainer,
                                                     shape = RoundedCornerShape(12.dp)) {
@@ -1158,7 +1180,8 @@ class MainActivity : ComponentActivity() {
                                                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                         Text("فاصله باقی‌مانده: " + formatDistance(estimate.remainingM),
                                                             style = MaterialTheme.typography.titleMedium)
-                                                        Text("زمان تقریبی بر پایه ETA اولیه: " + formatEta(estimate.remainingSeconds))
+                                                        Text((if (estimate.segmentBased) "زمان تخمینی بر پایه قطعات مسیر: "
+                                                            else "زمان تقریبی بر پایه ETA اولیه: ") + formatEta(estimate.remainingSeconds))
                                                         estimate.nextStep?.let { step ->
                                                             Text("مرحله بعدی: " + maneuverLabel(step))
                                                             estimate.metresToNext?.let { Text(formatDistance(it) + " تا مرحله") }

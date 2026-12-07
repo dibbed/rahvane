@@ -44,7 +44,8 @@ internal fun parseOfflineManeuvers(leg: JSONObject, points: List<Coordinate>): L
                 } else null
             val name = row.optJSONArray("street_names")?.opt(0) as? String ?: ""
             require(name.length <= 200)
-            Maneuver(kind, modifier, points[start], length.toDouble() * 1000, name, exit, start)
+            val time = (row.opt("time") as? Number)?.toDouble()?.takeIf { it.isFinite() && it in 0.0..604800.0 }
+            Maneuver(kind, modifier, points[start], length.toDouble() * 1000, name, exit, start, time)
         }
         require(previousEnd == points.lastIndex && steps.first().kind == "depart" &&
             steps.last().kind == "arrive" && steps.last().shapeIndex == points.lastIndex)

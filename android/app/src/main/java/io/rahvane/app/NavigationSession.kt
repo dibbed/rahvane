@@ -8,6 +8,8 @@ internal data class NavigationSnapshot(
     val status: RouteStatus = RouteStatus.UNCERTAIN,
     val progress: ProgressEstimate? = null,
     val pending: Pair<Route, GpsFix>? = null,
+    val heading: Double? = null,
+    val roadContextChecked: Boolean = false,
 )
 
 /** Foreground-only session. The activity owns registration and lifecycle, not this state. */
@@ -17,20 +19,24 @@ internal class NavigationSession {
     private var monitor: RouteMonitor? = null
     private var progress: RouteProgress? = null
     private var gate = OneShotRerouteGate(false)
+    private var track = GpsTrack()
+    private var roadContext: RoadAmbiguityIndex? = null
     private var startedMs = 0L
     private var arrivalStart: Long? = null
     private var arrivalCount = 0
     private var arrivalLast = 0L
 
-    fun start(route: Route, nowMs: Long, autoReroute: Boolean) {
+    fun start(route: Route, nowMs: Long, autoReroute: Boolean, roads: RoadAmbiguityIndex? = null) {
         require(nowMs > 0)
         val estimator = RouteProgress(route)
         monitor = RouteMonitor(route.geometry)
         progress = estimator
         gate = OneShotRerouteGate(autoReroute)
+        track = GpsTrack()
+        roadContext = roads
         startedMs = nowMs
         clearArrival()
-        snapshot = NavigationSnapshot(NavigationPhase.RUNNING, route)
+        snapshot = NavigationSnapshot(NavigationPhase.RUNNING, route, roadContextChecked = roads != null)
     }
 
     fun pause() {
@@ -53,14 +59,17 @@ internal class NavigationSession {
         monitor = null
         progress = null
         gate = OneShotRerouteGate(false)
+        track = GpsTrack()
+        roadContext = null
         clearArrival()
     }
 
-    fun invalidate() {
+    fun invalidate(resetTrack: Boolean = true) {
         if (snapshot.phase != NavigationPhase.RUNNING) return
         monitor?.resetEvidence()
+        if (resetTrack) track.reset()
         clearArrival()
-        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null)
+        snapshot = snapshot.copy(status = RouteStatus.UNCERTAIN, progress = null, pending = null, heading = null)
     }
 
     fun discardReroute() {
@@ -79,9 +88,15 @@ internal class NavigationSession {
             invalidate()
             return
         }
+        val tracked = track.accept(fix, nowMs)
+        if (tracked == null) {
+            invalidate(resetTrack = false)
+            return
+        }
         val route = requireNotNull(snapshot.route)
-        val status = requireNotNull(monitor).update(fix, nowMs)
-        val estimate = progress?.estimate(fix, nowMs, status)
+        val proximity = requireNotNull(monitor).update(fix, nowMs)
+        val estimate = progress?.estimate(fix, nowMs, proximity, tracked, roadContext)
+        val status = if (proximity == RouteStatus.NEAR_ROUTE && estimate == null) RouteStatus.UNCERTAIN else proximity
         // Arrival is only a geometrical candidate. Do not infer the driven street or direction.
         if (estimate != null && estimate.remainingM <= 40 &&
             separation(fix.point, route.geometry.last()) + fix.accuracyM <= 40) {
@@ -93,11 +108,13 @@ internal class NavigationSession {
                 snapshot = NavigationSnapshot(NavigationPhase.ARRIVED, route, status)
                 monitor = null
                 progress = null
+                track.reset()
+                roadContext = null
                 clearArrival()
                 return
             }
         } else clearArrival()
         val pending = if (gate.accept(status, fix, nowMs, true)) route to fix else null
-        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending)
+        snapshot = snapshot.copy(status = status, progress = estimate, pending = pending, heading = tracked.heading)
     }
 }
