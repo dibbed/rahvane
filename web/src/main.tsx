@@ -79,7 +79,8 @@ function App() {
     } catch (error) {
       if (active.current !== controller) return;
       setMessage(error instanceof RouteError && error.status === 401 ? "توکن دسترسی معتبر نیست." :
-        error instanceof RouteError && error.status === 503 ? "موتور مسیریابی در دسترس نیست یا مسیری پیدا نشد." :
+        error instanceof RouteError && error.noRoute ? "برای این نقاط مسیری پیدا نشد. مبدا و مقصد را نزدیک خیابان‌های نقشه انتخاب کنید." :
+        error instanceof RouteError && error.status === 503 ? "موتور مسیریابی در دسترس نیست. دوباره تلاش کنید." :
         controller.signal.aborted ? "زمان دریافت پاسخ به پایان رسید." : "دریافت مسیر ناموفق بود. اتصال بک‌اند را بررسی کنید.");
     } finally {
       window.clearTimeout(timeout);
