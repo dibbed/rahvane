@@ -185,9 +185,9 @@ test("sends a reference point only when proximity search is selected", async ({ 
   await page.getByLabel("جستجوی مکان", { exact: true }).fill("پارک شهر");
   const search = page.getByRole("button", { name: "جستجو", exact: true });
   await search.click();
-  await expect(page.getByRole("status")).toContainText("نتیجه‌ای پیدا نشد");
+  await expect(page.locator(".search-message")).toContainText("نتیجه‌ای پیدا نشد");
   await page.getByRole("checkbox", { name: "مرتب‌سازی بر اساس نزدیکی به مبدا" }).check();
   await search.click();
-  await expect(page.getByRole("status")).toContainText("نتیجه‌ای پیدا نشد");
+  await expect(page.locator(".search-message")).toContainText("نتیجه‌ای پیدا نشد");
   expect(submitted).toEqual([undefined, { lat: 36.84, lon: 54.43 }]);
 });
