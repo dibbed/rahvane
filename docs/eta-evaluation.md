@@ -144,3 +144,14 @@ No holdout data fits the radius. The usual all-history correction remains
 a separate baseline. Nominal 90% coverage relies on exchangeability;
 temporal drift, correlated trips and sampling bias can invalidate it.
 Do not present the interval as a live confidence guarantee.
+
+## Paired provider reliability
+
+An explicit provider comparison now also reports historical reliability evidence
+on consistent paired training trips. Unmatched and conflicting records do not
+contribute to the error metrics. If a recent window is selected, both providers
+use the same completed-trip window. At least 20 matched training trips (or the
+configured minimum if larger) are needed before the report marks the sample
+sufficient for experimental weighting. Raw MAE and optional paired bootstrap
+differences are diagnostics, not probabilities of trust; no ranking changes
+or provider accuracy claims follow from the flag.

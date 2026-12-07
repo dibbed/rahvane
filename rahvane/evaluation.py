@@ -81,6 +81,18 @@ class ProviderEvaluation(BaseModel):
     interval: IntervalEvaluation | None = None
 
 
+class ProviderReliability(BaseModel):
+    window_days: int | None
+    matched_count: int
+    left_only_count: int
+    right_only_count: int
+    inconsistent_count: int
+    sufficient: bool
+    left_training: ErrorMetrics | None
+    right_training: ErrorMetrics | None
+    paired_gain: PairedGain | None
+
+
 class ProviderComparison(BaseModel):
     left_provider: str
     right_provider: str
@@ -90,6 +102,7 @@ class ProviderComparison(BaseModel):
     inconsistent_count: int
     left_baseline: ErrorMetrics | None
     right_baseline: ErrorMetrics | None
+    reliability: ProviderReliability | None = None
     average_eta_baseline: ErrorMetrics | None
     lowest_eta_baseline: ErrorMetrics | None
     mae_gain_s: float | None
@@ -135,21 +148,52 @@ def paired_gain(errors: list[float], corrected: list[float], samples: int) -> Pa
     )
 
 
+def match_observations(
+    left_rows: list[Observation], right_rows: list[Observation],
+) -> tuple[list[tuple[Observation, Observation]], int, int, int]:
+    left = {row.trip_id: row for row in left_rows}
+    right = {row.trip_id: row for row in right_rows}
+    pairs = []
+    inconsistent = 0
+    for trip_id in sorted(left.keys() & right.keys()):
+        a, b = left[trip_id], right[trip_id]
+        if (a.predicted_at, a.completed_at, a.actual_s) != (b.predicted_at, b.completed_at, b.actual_s):
+            inconsistent += 1
+            continue
+        pairs.append((a, b))
+    return pairs, len(left.keys() - right.keys()), len(right.keys() - left.keys()), inconsistent
+
+
+def assess_reliability(
+    left_rows: list[Observation], right_rows: list[Observation], cutoff: datetime,
+    days: int | None, min_train: int, samples: int,
+) -> ProviderReliability:
+    if days is not None:
+        left_rows = [row for row in left_rows if cutoff - row.completed_at <= timedelta(days=days)]
+        right_rows = [row for row in right_rows if cutoff - row.completed_at <= timedelta(days=days)]
+    pairs, left_only, right_only, inconsistent = match_observations(left_rows, right_rows)
+    left_errors = [a.actual_s - a.predicted_s for a, _ in pairs]
+    right_errors = [b.actual_s - b.predicted_s for _, b in pairs]
+    return ProviderReliability(
+        window_days=days, matched_count=len(pairs), left_only_count=left_only,
+        right_only_count=right_only, inconsistent_count=inconsistent,
+        sufficient=len(pairs) >= max(20, min_train),
+        left_training=error_metrics(left_errors), right_training=error_metrics(right_errors),
+        paired_gain=paired_gain(left_errors, right_errors, samples),
+    )
+
+
 def compare_provider_holdouts(
     left: str, right: str, holdout: dict[str, list[Observation]], samples: int
 ) -> ProviderComparison:
-    left_rows = {row.trip_id: row for row in holdout.get(left, [])}
-    right_rows = {row.trip_id: row for row in holdout.get(right, [])}
+    pairs, left_only, right_only, inconsistent = match_observations(
+        holdout.get(left, []), holdout.get(right, [])
+    )
     left_errors = []
     right_errors = []
     average_errors = []
     lowest_errors = []
-    inconsistent = 0
-    for trip_id in sorted(left_rows.keys() & right_rows.keys()):
-        a, b = left_rows[trip_id], right_rows[trip_id]
-        if (a.predicted_at, a.completed_at, a.actual_s) != (b.predicted_at, b.completed_at, b.actual_s):
-            inconsistent += 1
-            continue
+    for a, b in pairs:
         left_errors.append(a.actual_s - a.predicted_s)
         right_errors.append(b.actual_s - b.predicted_s)
         average_errors.append(a.actual_s - (a.predicted_s + b.predicted_s) / 2)
@@ -162,8 +206,8 @@ def compare_provider_holdouts(
         left_provider=left,
         right_provider=right,
         matched_count=len(left_errors),
-        left_only_count=len(left_rows.keys() - right_rows.keys()),
-        right_only_count=len(right_rows.keys() - left_rows.keys()),
+        left_only_count=left_only,
+        right_only_count=right_only,
         inconsistent_count=inconsistent,
         left_baseline=error_metrics(left_errors),
         right_baseline=error_metrics(right_errors),
@@ -260,6 +304,9 @@ def evaluate(
         if left == right or left not in providers or right not in providers:
             raise ValueError("Compare two distinct observed providers")
         comparison = compare_provider_holdouts(left, right, holdout, bootstrap_samples)
+        comparison.reliability = assess_reliability(
+            training[left], training[right], cutoff, recent_days, min_train, bootstrap_samples
+        )
 
     results = []
     for provider in sorted(providers):

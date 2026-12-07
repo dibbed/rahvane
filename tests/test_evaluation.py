@@ -365,3 +365,39 @@ def test_interval_excludes_trips_crossing_fit_cutoff():
     result = evaluation.evaluate([row], CUTOFF, interval_calibration_days=7).providers[0].interval
     assert result.fit_count == result.calibration_count == 0
     assert result.crossing_count == 1
+
+def test_provider_reliability_uses_paired_training_not_unmatched_or_holdout():
+    rows = []
+    for i in range(20):
+        rows += [observation(f"train-{i}", -2, 100, 120),
+                 observation(f"train-{i}", -2, 60, 120, "other")]
+    rows += [observation("unpaired", -2, 1, 2000),
+             observation("test", 1, 100, 500),
+             observation("test", 1, 490, 500, "other")]
+    comparison = evaluation.evaluate(rows, CUTOFF, compare_providers=("valhalla", "other")).provider_comparison
+    assert comparison.reliability.matched_count == 20
+    assert comparison.reliability.left_training.mae_s == 20
+    assert comparison.reliability.right_training.mae_s == 60
+    assert comparison.reliability.left_only_count == 1
+    assert comparison.left_baseline.mae_s == 400
+    assert comparison.right_baseline.mae_s == 10
+
+
+def test_reliability_reports_insufficient_paired_training_without_weights():
+    rows = [observation("train", -2, 100, 120), observation("train", -2, 100, 120, "other")]
+    comparison = evaluation.evaluate(rows, CUTOFF, compare_providers=("valhalla", "other")).provider_comparison
+    assert comparison.reliability.matched_count == 1
+    assert comparison.reliability.sufficient is False
+    assert comparison.reliability.left_training.mae_s == 20
+
+
+def test_reliability_recent_window_excludes_old_pairs():
+    rows = [observation("old", -90, 100, 500), observation("old", -90, 500, 500, "other"),
+            observation("recent", -2, 100, 120), observation("recent", -2, 60, 120, "other")]
+    comparison = evaluation.evaluate(
+        rows, CUTOFF, compare_providers=("valhalla", "other"), recent_days=7
+    ).provider_comparison
+    assert comparison.reliability.window_days == 7
+    assert comparison.reliability.matched_count == 1
+    assert comparison.reliability.left_training.mae_s == 20
+    assert comparison.reliability.right_training.mae_s == 60
