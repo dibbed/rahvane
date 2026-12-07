@@ -117,12 +117,7 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
             .put("distance_penalty_s_per_km", penalty).put("include_guidance", true)))
     }
 
-    fun roads(): String {
-        val data = request("/v1/map/roads")
-        require(data.getString("type") == "FeatureCollection")
-        require(data.getJSONArray("features").length() in 1..100_000)
-        return data.toString()
-    }
+    fun roads(): RoadMap = parseRoadMap(request("/v1/map/roads").toString())
 
     fun search(query: String): List<Place> {
         require(query.trim().length in 2..120)
