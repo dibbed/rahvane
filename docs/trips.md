@@ -13,3 +13,26 @@ uv run python -m scripts.evaluate_eta --input data/observations.json --cutoff 20
 ```
 
 Export only on authorized operator request. Exported observations remain sensitive, and deleting the source row does not remove copies. Do not retain exports unnecessarily or commit them. No raw location or actual driven path is collected. Elapsed time includes any delay between departure/completion requests and may differ from driving time. Route adherence and predicted ETA are client assertions, not independently verified measurements. Real data quality and statistical validation are required before using these observations for ETA correction or provider comparison. No live ranking is changed by this feature.
+
+## Prediction provenance
+
+If timing is enabled, explicitly request `include_trip_receipts: true` in
+POST /v1/routes. The returned `trip_receipts` list aligns with route indices
+(null for unsupported candidates). Each receipt references the exact
+Valhalla ETA, expires after five minutes, and may be redeemed once. Pass it
+as `prediction_receipt` with the original provider and predicted_s at
+departure. Invalid, stale or already used receipts return 409. Request a
+new route if a receipt is lost, expired or consumed before a failed write.
+
+Receipts are process-local, held in memory (at most 1,024 entries) and
+contain no coordinates; they are not saved to SQLite or emitted by the
+default route request. Keep them private. Restarts and switching workers
+invalidate receipts. This is a local single-worker pilot mechanism, not
+account-level ownership or proof of the route driven.
+
+Completed rows now carry `prediction_source`: server_issued for redeemed
+receipts, client_reported for legacy or receipt-free starts. Existing
+databases gain an additive column with the latter default. External
+observation files without the field are unverified. A server-issued ETA
+is still not independent proof of departure, elapsed driving time or route
+adherence. Do not mix the provenance classes without documenting it.

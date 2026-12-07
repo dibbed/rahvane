@@ -29,6 +29,7 @@ class RouteRequest(BaseModel):
     alternates: int = Field(default=1, ge=0, le=2, strict=True)
     compare_geometry: bool = Field(default=False, strict=True)
     include_guidance: bool = Field(default=False, strict=True)
+    include_trip_receipts: bool = Field(default=False, strict=True)
     distance_penalty_s_per_km: float = Field(default=0, ge=0, le=300, strict=True)
 
     @model_validator(mode="after")
@@ -69,6 +70,7 @@ class RouteResult(BaseModel):
     providers: list[ProviderResult]
     ranking: Ranking
     comparison: Comparison | None = None
+    trip_receipts: list[str | None] | None = None
 
 
 class ProviderError(Exception):

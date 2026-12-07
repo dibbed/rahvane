@@ -5,6 +5,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import Annotated
 
 import httpx
@@ -18,7 +19,7 @@ from rahvane.limits import ApiLimits
 from rahvane.map_matching import MatchRequest, MatchResult, match_trace
 from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
-from rahvane.trips import Completion, StartTrip, TripHandle, TripStore
+from rahvane.trips import Completion, PredictionReceipts, StartTrip, TripHandle, TripStore
 
 MAX_ROAD_BYTES = 8_000_000
 MAX_ROAD_FEATURES = 100_000
@@ -103,6 +104,7 @@ def create_app(
             app.state.readiness_probe = asyncio.Lock()
             app.state.places = PlaceIndex.load(places_path) if places_path else None
             app.state.trips = TripStore(Path(trips_path)) if trips_path else None
+            app.state.receipts = PredictionReceipts() if trips_path else None
             app.state.roads = load_roads(roads_path) if roads_path else None
             yield
 
@@ -145,10 +147,18 @@ def create_app(
         )
 
     @app.post("/v1/routes", response_model=RouteResult, dependencies=[Depends(authorize)])
-    async def routes(body: RouteRequest, request: Request):
+    async def routes(body: RouteRequest, request: Request, response: Response):
         result = await request.app.state.router.route(body)
         if not result.routes:
             raise HTTPException(503, detail=result.model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        receipts = request.app.state.receipts
+        if body.include_trip_receipts and receipts is not None:
+            result.trip_receipts = [
+                receipts.issue(route.provider, route.duration_s, monotonic())
+                if route.provider == "valhalla" and route.duration_s <= 604800 else None
+                for route in result.routes
+            ]
         return result
 
     @app.post("/v1/match", response_model=MatchResult, dependencies=[Depends(authorize)])
@@ -191,7 +201,15 @@ def create_app(
     def start_trip(body: StartTrip, request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         try:
-            return trip_store(request).start(body, datetime.now(UTC))
+            store = trip_store(request)
+            source = "client_reported"
+            if body.prediction_receipt is not None:
+                if not request.app.state.receipts.consume(
+                    body.prediction_receipt, body.provider, body.predicted_s, monotonic()
+                ):
+                    raise HTTPException(409, "Prediction receipt unavailable or inconsistent")
+                source = "server_issued"
+            return store.start(body, datetime.now(UTC), prediction_source=source)
         except OverflowError as exc:
             raise HTTPException(503, "Trip storage limit reached") from exc
 

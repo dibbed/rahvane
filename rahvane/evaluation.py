@@ -3,10 +3,11 @@ from datetime import datetime, timedelta
 from math import ceil, sqrt
 from random import Random
 from statistics import mean, median
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+PredictionSource = Literal["unverified", "client_reported", "server_issued"]
 Duration = Annotated[float, Field(gt=0, le=604800, strict=True)]
 MAX_OBSERVATIONS = 10_000
 MIN_BOOTSTRAP_HOLDOUT = 20
@@ -20,6 +21,7 @@ class Observation(BaseModel):
     completed_at: AwareDatetime
     predicted_s: Duration
     actual_s: Duration
+    prediction_source: PredictionSource = "unverified"
 
     @model_validator(mode="after")
     def check_time_order(self):
