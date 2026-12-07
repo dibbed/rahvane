@@ -8,6 +8,7 @@ from rahvane.road_advisories import Advisory, Feed, RouteSegment, assess_advisor
 NOW = datetime(2026, 12, 7, 9, tzinfo=UTC)
 ROUTE = RouteSegment(segment_id="synthetic-gorgan-01", direction="eastbound", vehicle="car")
 CLOSURE = Advisory(
+    kind="closure",
     segment_id=ROUTE.segment_id,
     direction="eastbound",
     vehicle="all",
@@ -54,3 +55,11 @@ def test_unlocated_or_unbounded_notice_never_becomes_a_specific_warning(change):
 
 def test_fresh_but_empty_feed_cannot_establish_road_status():
     assert assess_advisories(ROUTE, replace(FRESH, advisories=()), now=NOW).status == "unknown"
+
+
+@pytest.mark.parametrize("kind", ["restriction", "roadworks"])
+def test_warnings_do_not_conflate_restrictions_and_roadworks_with_closures(kind):
+    event = replace(CLOSURE, kind=kind)
+    result = assess_advisories(ROUTE, replace(FRESH, advisories=(event,)), now=NOW)
+    assert result.status == "reported"
+    assert result.advisories[0].kind == kind

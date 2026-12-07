@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 Vehicle = Literal["car", "truck"]
+AdvisoryKind = Literal["closure", "restriction", "roadworks"]
 Status = Literal["reported", "no_applicable_report", "unknown"]
 
 
@@ -17,6 +18,7 @@ class RouteSegment:
 
 @dataclass(frozen=True)
 class Advisory:
+    kind: AdvisoryKind
     segment_id: str | None
     direction: str | None
     vehicle: Literal["car", "truck", "all"] | None
