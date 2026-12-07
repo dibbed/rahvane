@@ -51,4 +51,14 @@ class PlaceCacheTest {
         }
         assertEquals("کوچه ۱۶", cache.read()!!.search("کوچه ۱۶").single().name)
     }
+
+    @Test fun recordedAddressesRequireExactAliases() {
+        val text = """{"source":"openstreetmap","places":[
+            {"name":"خیابان ۱ پلاک ۱۲","aliases":["خیابان ۱ ۱۲"],"kind":"address","point":{"lat":36.84,"lon":54.43}},
+            {"name":"خیابان ۱ پلاک ۱","aliases":["خیابان ۱ ۱"],"kind":"address","point":{"lat":36.84,"lon":54.44}}
+        ]}"""
+        val index = parsePlaceIndex(text)
+        assertEquals("خیابان ۱ پلاک ۱", index.search("خيابان ١ پلاک ١").single().name)
+        assertTrue(index.search("خیابان ۱").isEmpty())
+    }
 }

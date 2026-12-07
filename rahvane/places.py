@@ -31,7 +31,7 @@ class Place(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     aliases: tuple[str, ...] = Field(default=(), max_length=8)
     point: Point
-    kind: Literal["point", "road"] = "point"
+    kind: Literal["point", "road", "address"] = "point"
 
     @field_validator("name")
     @classmethod
@@ -102,8 +102,10 @@ class PlaceIndex:
             for name in names:
                 if name == query:
                     matches.append(0)
-                # Numbered places are not interchangeable (e.g. alley 1 and alley 12).
-                elif numbers and not numbers.issubset(NUMBER_TOKEN.findall(name)):
+                # Addresses require exact aliases; numbered places cannot share partial numbers.
+                elif place.kind == "address" or (
+                    numbers and not numbers.issubset(NUMBER_TOKEN.findall(name))
+                ):
                     continue
                 elif name.startswith(query) and not (
                     query[-1].isdecimal() and name[len(query) : len(query) + 1].isdecimal()

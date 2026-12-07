@@ -137,7 +137,7 @@ class RouteApi(origin: String, private val token: String, debug: Boolean) {
             val point = row.getJSONObject("point")
             val name = row.getString("name")
             val kind = row.getString("kind")
-            require(name.isNotBlank() && name.length <= 200 && kind in listOf("point", "road"))
+            require(name.isNotBlank() && name.length <= 200 && kind in listOf("point", "road", "address"))
             Place(name, kind, Coordinate(point.getDouble("lat"), point.getDouble("lon")))
         }
     }
