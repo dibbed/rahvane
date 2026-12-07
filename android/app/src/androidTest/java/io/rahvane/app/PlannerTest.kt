@@ -24,6 +24,7 @@ class PlannerTest {
             rule.onAllNodesWithText("نقشه در حافظه خصوصی برنامه ذخیره شد.").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("")
+        rule.onNodeWithTag("server").performScrollTo().performTextReplacement("http://127.0.0.1:1")
         rule.onNodeWithText("نمایش نقشه ذخیره‌شده").performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("نقشه ذخیره‌شده؛ احتمال قدیمی بودن").fetchSemanticsNodes().isNotEmpty()
@@ -32,6 +33,11 @@ class PlannerTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("نقشه ذخیره‌شده حذف شد.").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText("نمایش نقشه ذخیره‌شده").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("نقشه ذخیره‌شده‌ای وجود ندارد.").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("server").performScrollTo().performTextReplacement("http://10.0.2.2:8000")
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("android-ci")
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
