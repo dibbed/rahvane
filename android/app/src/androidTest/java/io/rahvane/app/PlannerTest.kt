@@ -1,6 +1,9 @@
 package io.rahvane.app
 
+import android.Manifest
 import androidx.compose.ui.test.*
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.runner.RunWith
@@ -52,7 +55,19 @@ class PlannerTest {
         }
         rule.onNodeWithTag("route-0").performScrollTo().assertExists()
         if (BuildConfig.GPS_PREVIEW) {
-            rule.onNodeWithTag("gps-preview").performScrollTo().assertExists()
+            val preview = rule.onNodeWithTag("gps-preview")
+            preview.performScrollTo().assertTextContains("شروع آزمایشی پایش محلی GPS")
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val automation = instrumentation.uiAutomation
+            for (permission in listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) {
+                automation.grantRuntimePermission(instrumentation.targetContext.packageName, permission)
+            }
+            preview.assertTextContains("شروع آزمایشی پایش محلی GPS")
+            preview.performClick().assertTextContains("توقف پایش محلی GPS")
+            val scenario = rule.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            preview.performScrollTo().assertTextContains("شروع آزمایشی پایش محلی GPS")
         } else {
             rule.onNodeWithTag("gps-preview").assertDoesNotExist()
         }

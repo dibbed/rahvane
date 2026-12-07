@@ -51,3 +51,8 @@ sampling by itself. Stop, route changes and leaving the foreground cancel
 the registration. The preview displays only whether a fresh sample was
 received and its estimated accuracy. It does not record or transmit samples,
 match to a road, reroute, speak, or provide driving guidance.
+
+The manually dispatched Android workflow accepts a separate GPS preview
+input. It grants permission and checks start, pause and no automatic restart
+on the hosted emulator. The ordinary CI build still checks that the control
+is absent by default. This is a lifecycle test, not a physical GPS test.
