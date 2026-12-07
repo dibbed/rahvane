@@ -16,13 +16,19 @@ def test_pack_removes_network_graph_paths_and_hashes_assets(tmp_path):
                     "traffic_extract": "/tmp/traffic", "admin": "/tmp/admin"}
     }))
     (work / "roads.geojson").write_text("{}")
-    (work / "places.json").write_text("{}")
+    (work / "places.json").write_text(json.dumps([{
+        "name": "Fixture", "aliases": [], "kind": "point",
+        "point": {"lat": 36.84, "lon": 54.43},
+    }]))
     destination = tmp_path / "assets"
     manifest = pack(work, destination)
     assert manifest["region"] == "gorgan-261205"
     assert manifest["files"]["tiles/0/001.gph"]["sha256"] == hashlib.sha256(b"fixture").hexdigest()
     config = json.loads((destination / "gorgan" / "config.json").read_text())
     assert config["mjolnir"] == {"tile_dir": "tiles"}
+    snapshot = json.loads((destination / "gorgan" / "places.json").read_text())
+    assert snapshot["source"] == "openstreetmap"
+    assert snapshot["places"][0]["name"] == "Fixture"
     assert (destination / "gorgan" / "NOTICE.txt").is_file()
     with pytest.raises(ValueError):
         pack(work, destination)

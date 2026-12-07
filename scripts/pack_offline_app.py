@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from rahvane.places import PlaceIndex
 from scripts.offline_reference import graph_identity
 
 REGION = "gorgan-261205"
@@ -33,7 +34,13 @@ def pack(work: Path, destination: Path) -> dict:
             source = work / name
             if source.is_symlink() or not 1 <= source.stat().st_size <= LIMITS[name]:
                 raise ValueError(f"Invalid offline asset: {name}")
-            shutil.copyfile(source, region / name)
+            if name == "places.json":
+                snapshot = PlaceIndex.load(str(source)).snapshot
+                if snapshot is None:
+                    raise ValueError("Offline place snapshot exceeds app limits")
+                (region / name).write_bytes(snapshot)
+            else:
+                shutil.copyfile(source, region / name)
         shutil.copytree(work / "tiles", region / "tiles")
         files = {}
         for file in sorted(region.rglob("*")):
