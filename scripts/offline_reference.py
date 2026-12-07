@@ -30,7 +30,7 @@ def graph_identity(tiles: Path) -> dict[str, int | str]:
 
 
 def main() -> None:
-    from valhalla import Actor, __version__
+    from valhalla import Actor, ValhallaError, __version__
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path, help="directory with config.json, routes.json and tiles/")
@@ -44,6 +44,14 @@ def main() -> None:
     graph = graph_identity(fixture / "tiles")
     engine = Actor(config)
     scenarios = json.loads((fixture / "routes.json").read_text(encoding="utf-8"))
+    try:
+        engine.route({"locations": scenarios["outside"], "costing": "auto", "units": "km"})
+    except ValhallaError as error:
+        if error.code != 171:
+            raise
+        outside_code = error.code
+    else:
+        raise ValueError("Reference engine unexpectedly routed the outside case")
     summaries = []
     for locations in scenarios["inside"]:
         trip = engine.route({"locations": locations, "costing": "auto", "units": "km"})["trip"]
@@ -56,7 +64,12 @@ def main() -> None:
             "timeSeconds": trip["summary"]["time"],
         })
     (fixture / "linux-reference.json").write_text(
-        json.dumps({"engineVersion": __version__, "graph": graph, "routes": summaries}),
+        json.dumps({
+            "engineVersion": __version__,
+            "graph": graph,
+            "outsideCode": outside_code,
+            "routes": summaries,
+        }),
         encoding="utf-8",
     )
 

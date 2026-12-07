@@ -111,12 +111,18 @@ class OfflineRoutingTest {
                         .put("units", "km").toString()
                 ))
 
-            fun requireNoRoute(engine: Valhalla, request: RouteRequest, scenario: String) {
+            fun requireNoRoute(engine: Valhalla, request: RouteRequest, scenario: String, expectedCode: Int) {
                 try {
                     engine.route(request)
                     throw AssertionError("Unexpected route for $scenario")
                 } catch (error: ValhallaException.Internal) {
-                    Log.i("RahvaneOfflineProbe", "$scenario: ${error.message}")
+                    val message = error.message.orEmpty()
+                    // The pinned mobile wrapper includes the native code in Internal's message.
+                    assertTrue(
+                        "Expected Valhalla code $expectedCode for $scenario, got: $message",
+                        Regex("""\bcode=$expectedCode\b""").containsMatchIn(message),
+                    )
+                    Log.i("RahvaneOfflineProbe", "$scenario: $message")
                 }
             }
 
@@ -169,13 +175,14 @@ class OfflineRoutingTest {
                 }
                 Log.i("RahvaneOfflineProbe", "sameRouteMs=$repeatTimesMs")
                 requireOffline()
-                requireNoRoute(engine, outside, "outside fixture")
+                requireNoRoute(engine, outside, "outside fixture", reference.getInt("outsideCode"))
+                assertEquals("Outside request affected the next local route", original, shapeAndLength(engine, inside))
                 Log.i("RahvaneOfflineProbe", "tileBytes=$tileBytes copyMs=$copyMs openMs=$openMs routeMs=$routeTimesMs")
             }
             requireOffline()
             // Reopen the engine after replacing the graph with an empty directory.
             check(tileDir.deleteRecursively() && tileDir.mkdirs())
-            Valhalla(context, config).use { engine -> requireNoRoute(engine, inside, "missing tiles") }
+            Valhalla(context, config).use { engine -> requireNoRoute(engine, inside, "missing tiles", 171) }
             requireOffline()
             Log.i("RahvaneOfflineProbe", "Public routes calculated with networking disabled")
         } finally {

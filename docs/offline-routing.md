@@ -53,7 +53,10 @@ the extract, tile data, or test APK. The ordinary app does not bundle tiles.
 
 Both fixtures use public test coordinates, with two pairs inside the
 graph and one outside. The offline test also reopens the engine with an
-empty tiles directory. This is a feasibility check, not an administrative
+empty tiles directory. The negative cases must produce Valhalla code 171
+(no nearby routable edges), not just any exception. After the outside
+request is rejected, the original inside route must still be unchanged.
+This is a feasibility check, not an administrative
 metadata, routing legality, or app-release validation. Map data copyright
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright);
 source extracts are from [Geofabrik](https://download.geofabrik.de/).
