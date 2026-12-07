@@ -98,8 +98,29 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     fun roads(): RoadMap = roadData
     fun search(query: String, near: Coordinate?): List<Place> = placeIndex.search(query, near)
 
-    fun plan(origin: Coordinate, destination: Coordinate): Plan = synchronized(nativeLock) {
+    fun plan(origin: Coordinate, destination: Coordinate): Plan {
         require(activeRegion.contains(origin) && activeRegion.contains(destination) && origin != destination)
+        return withEngine { engine, moshi ->
+            val request = requireNotNull(moshi.adapter(RouteRequest::class.java).fromJson(
+                JSONObject().put("locations", JSONArray(listOf(origin.json(), destination.json())))
+                    .put("costing", "auto").put("units", "km").toString()
+            ))
+            val result = engine.route(request) as ValhallaResponse.Json
+            val trip = JSONObject(moshi.adapter(RouteResponse::class.java).toJson(result.jsonResponse))
+                .getJSONObject("trip")
+            offlinePlan(trip, origin, destination, activeRegion)
+        }
+    }
+
+    // Test-only qualification, never called by the foreground location listener.
+    internal fun qualifyShortTrace(samples: List<GpsFix>): ShortGraphMatch? {
+        check(BuildConfig.DEBUG)
+        require(samples.all { activeRegion.contains(it.point) })
+        val request = shortTraceRequest(samples)
+        return withEngine { engine, _ -> parseShortGraphMatch(engine.traceAttributesRaw(request), samples) }
+    }
+
+    private fun <T> withEngine(action: (Valhalla, Moshi) -> T): T = synchronized(nativeLock) {
         val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "gorgan-").toFile()
         try {
             var total = 0L
@@ -121,16 +142,7 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
             }
             val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
             val config = requireNotNull(moshi.adapter(ValhallaConfig::class.java).fromJson(configJson.toString()))
-            val request = requireNotNull(moshi.adapter(RouteRequest::class.java).fromJson(
-                JSONObject().put("locations", JSONArray(listOf(origin.json(), destination.json())))
-                    .put("costing", "auto").put("units", "km").toString()
-            ))
-            Valhalla(context, config).use { engine ->
-                val result = engine.route(request) as ValhallaResponse.Json
-                val trip = JSONObject(moshi.adapter(RouteResponse::class.java).toJson(result.jsonResponse))
-                    .getJSONObject("trip")
-                offlinePlan(trip, origin, destination, activeRegion)
-            }
+            Valhalla(context, config).use { engine -> action(engine, moshi) }
         } finally {
             root.deleteRecursively()
             context.filesDir.resolve("valhalla.json").delete()

@@ -29,8 +29,14 @@ replacement. Probable arrival is still only a geometric end-of-route
 candidate. Local native maneuver timing does not authorize live spoken
 turns. Native graph map matching is not enabled in the foreground
 session. The pinned mobile wrapper has a reported native stack-overflow
-risk for long traces (Rallista/valhalla-mobile issue 89); a bounded
-native matcher requires its own qualification before integration.
+risk for long traces (Rallista/valhalla-mobile issue 89); the pinned API is therefore exercised only through a debug-only
+qualification method. It accepts 3–8 samples, 20–350 metres total trace
+length, bounded gaps and search radius, and rejects alternate paths,
+discontinuity, non-monotonic edge positions and inconsistent offsets.
+It uses the verified local graph and reports only aggregate candidate
+statistics in the emulator. No continuous native matching or GPS trace
+storage is enabled. The native stack issue must be resolved and tested
+before expanding that boundary.
 
 Synthetic unit tests cover noise, movement, reverse direction, parallel
 roads, crossing roads, timing fallback, and signal loss. The offline

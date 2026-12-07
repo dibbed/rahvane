@@ -141,6 +141,31 @@ class OfflineAppTest {
         assertDisconnected()
     }
 
+    @Test fun qualifiesBoundedNativeGraphMatchWithoutNetwork() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val region = OfflinePlanner.regions(context).single { it.id == "gorgan-261205" }
+        val planner = OfflinePlanner(context, region)
+        val route = planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44)).routes.single()
+        // Public route geometry, not a recorded or injected GPS trace.
+        val segment = route.geometry.zipWithNext().filter { (a, b) ->
+            region.contains(a) && region.contains(b) && separation(a, b) >= 70
+        }.maxByOrNull { (a, b) -> separation(a, b) }
+        val (a, b) = requireNotNull(segment)
+        val length = separation(a, b)
+        val portion = minOf(.8, 100 / length)
+        val samples = (0..4).map { i ->
+            GpsFix(interpolate(a, b, .1 + portion * i / 4), 8.0, 1000L + i * 4000L)
+        }
+        val candidate = requireNotNull(planner.qualifyShortTrace(samples)) {
+            "The pinned native graph must return an unambiguous bounded match for this fixture"
+        }
+        assertEquals(samples.size, candidate.samples)
+        assertTrue(candidate.maxOffsetM <= 16)
+        android.util.Log.i("RahvaneTest", "shortNativeMatch samples=${candidate.samples} maxOffsetM=${candidate.maxOffsetM}")
+        assertDisconnected()
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()
