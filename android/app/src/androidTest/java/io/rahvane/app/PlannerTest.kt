@@ -1,6 +1,8 @@
 package io.rahvane.app
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.test.platform.io.PlatformTestStorageRegistry
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,9 +16,24 @@ import org.junit.Test
 class PlannerTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?: error("Emulator screenshot unavailable")
+        try {
+            PlatformTestStorageRegistry.getInstance().openOutputFile(name).use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun liveRouteAndLocalMap() {
         // Loopback-only test server with real Monaco data; not a production credential.
         rule.waitUntil(30_000) { rule.onAllNodesWithTag("map-ready").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("token").assertDoesNotExist()
+        rule.onNodeWithTag("origin").assertExists()
+        capture("planner-home.png")
+        rule.onNodeWithTag("settings").performClick()
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("android-ci")
         rule.onNodeWithText("دریافت نقشه محلی").performScrollTo().performClick()
         rule.waitUntil(30_000) {
@@ -44,35 +61,51 @@ class PlannerTest {
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("نقشه ذخیره‌شده‌ای وجود ندارد.").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("settings").performClick()
+        rule.onNodeWithTag("search-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("offline-search").performScrollTo().assertIsOn()
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("موناکو", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("settings").performClick()
         rule.onNodeWithText("حذف فهرست مکان‌های آفلاین").performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("فهرست مکان‌های آفلاین حذف شد.").fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("settings").performClick()
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("فهرست مکان‌های آفلاین موجود نیست.").fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("offline-search").performScrollTo().performClick().assertIsOff()
+        rule.onNodeWithTag("settings").performClick()
         rule.onNodeWithTag("server").performScrollTo().performTextReplacement("http://10.0.2.2:8000")
         rule.onNodeWithTag("token").performScrollTo().performTextReplacement("android-ci")
+        rule.onNodeWithText("دریافت نقشه محلی").performScrollTo().performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodesWithText("معابر نقشه محلی").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("settings").performClick()
+        rule.onNodeWithTag("token").assertDoesNotExist()
         rule.onNodeWithTag("query").performScrollTo().performTextReplacement("Monaco")
         rule.onNodeWithText("جستجو", substring = false).performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithText("موناکو", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("search-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("origin").performScrollTo().performTextReplacement("43.738293, 7.424532")
         rule.onNodeWithTag("destination").performScrollTo().performTextReplacement("43.731715, 7.414668")
         rule.onNodeWithText("مقایسه مسیرها").performScrollTo().performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodesWithTag("route-0").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("route-0").performScrollTo().assertExists()
+        rule.onNodeWithTag("route-0").performScrollTo().assertIsSelected()
+        capture("planner-route.png")
+        rule.onNodeWithTag("route-1").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("route-0").assertIsNotSelected()
+        rule.onNodeWithTag("route-0").performScrollTo().performClick().assertIsSelected()
         if (BuildConfig.GPS_PREVIEW) {
             val preview = rule.onNodeWithTag("gps-preview")
             preview.performScrollTo().assertTextContains("شروع آزمایشی پایش محلی GPS")

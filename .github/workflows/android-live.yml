@@ -95,5 +95,6 @@ jobs:
             android/app/build/reports/androidTests/connected/
             android/app/build/outputs/androidTest-results/connected/
             data/android-ci/*.log
+            android/app/build/outputs/connected_android_test_additional_output/
           retention-days: 7
           if-no-files-found: warn

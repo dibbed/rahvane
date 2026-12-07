@@ -77,3 +77,24 @@ preview closes, the route changes, GPS preview starts or the activity
 leaves the foreground. This is not live voice navigation and remains
 subject to actual device, locale, audio and driving-safety validation.
 See the [Android TTS engine contract](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine).
+
+## Planner interaction
+
+The map-first Persian planner keeps connection settings and saved map/place
+management separate from route selection. Coordinates stay editable; named
+search results also retain their label for the selected endpoint. The map
+requires explicit point-picking mode. The primary route action and
+selectable route cards use localized distance and ETA labels; the
+recommendation explanation is only shown when the server supplies a
+consistent ranking. No live traffic or route legality is implied.
+
+On a wide display the map and scrollable controls are side by side. The
+portrait layout keeps the map above the controls; loading and request
+messages stay above the two panes. Server and token remain session-only.
+The release build starts with empty endpoints rather than demo coordinates.
+
+The hosted Monaco instrumentation test exercises settings, saved data,
+search and real route selection, and writes screenshots of the home and
+route states to its additional test outputs. The screenshots contain
+public fixture routes and no visible credentials. These are emulator
+checks, not a usability study or physical-device validation.

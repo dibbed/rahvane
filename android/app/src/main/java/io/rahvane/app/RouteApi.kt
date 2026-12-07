@@ -14,7 +14,11 @@ data class Coordinate(val lat: Double, val lon: Double) {
 data class Place(val name: String, val kind: String, val point: Coordinate)
 data class Route(val provider: String, val distance: Double, val duration: Double, val geometry: List<Coordinate>, val maneuvers: List<Maneuver> = emptyList())
 data class RankedRoute(val index: Int, val cost: Double)
-data class Plan(val routes: List<Route>, val ranking: List<RankedRoute>)
+data class Plan(
+    val routes: List<Route>,
+    val ranking: List<RankedRoute>,
+    val selectionReason: String? = null,
+)
 
 fun parseCoordinate(text: String): Coordinate? = runCatching {
     val digits = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
@@ -66,7 +70,8 @@ fun parsePlan(payload: JSONObject): Plan {
                 Coordinate(pair.getDouble(1), pair.getDouble(0))
             }, parseManeuvers(route.optJSONObject("guidance")))
     }
-    val rawScores = payload.getJSONObject("ranking").getJSONArray("scores")
+    val ranking = payload.getJSONObject("ranking")
+    val rawScores = ranking.getJSONArray("scores")
     require(rawScores.length() == routes.size)
     val scores = (0 until rawScores.length()).map { i ->
         val score = rawScores.getJSONObject(i)
@@ -77,7 +82,35 @@ fun parsePlan(payload: JSONObject): Plan {
         RankedRoute(index, positive(score.get("cost_s")))
     }
     require(scores.map { it.index }.toSet().size == routes.size)
-    return Plan(routes, scores)
+    require(scores == scores.sortedWith(compareBy<RankedRoute> { it.cost }.thenBy { it.index }))
+    val reason = if (ranking.isNull("selection")) null else {
+        val selection = ranking.getJSONObject("selection")
+        val winner = scores.first()
+        val second = scores.getOrNull(1)
+        require(selection.get("route_index") is Number &&
+            selection.getDouble("route_index") == winner.index.toDouble())
+        val expected = when {
+            second == null -> {
+                require(selection.has("runner_up_index") && selection.isNull("runner_up_index"))
+                require(selection.has("cost_margin_s") && selection.isNull("cost_margin_s"))
+                "only_candidate"
+            }
+            else -> {
+                require(selection.get("runner_up_index") is Number &&
+                    selection.getDouble("runner_up_index") == second.index.toDouble())
+                require(selection.get("cost_margin_s") is Number &&
+                    selection.getDouble("cost_margin_s") == second.cost - winner.cost)
+                when {
+                    winner.cost == second.cost -> "input_order_tiebreak"
+                    routes.any { it.duration < routes[winner.index].duration } -> "distance_preference_tradeoff"
+                    else -> "lowest_cost"
+                }
+            }
+        }
+        require(selection.getString("reason") == expected)
+        expected
+    }
+    return Plan(routes, scores, reason)
 }
 
 class ApiFailure(val status: Int) : Exception("API request failed")
