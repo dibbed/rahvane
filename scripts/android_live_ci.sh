@@ -29,6 +29,7 @@ if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   cd android
   bash gradlew --no-daemon :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=io.rahvane.app.OfflineRoutingTest
+  adb logcat -d -s RahvaneOfflineProbe:I "*:S" | grep "tileBytes=" | tee "$work/offline-probe.log"
   exit
 fi
 
