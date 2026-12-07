@@ -3,7 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val offlineFixture = providers.environmentVariable("RAHVANE_OFFLINE_FIXTURE").orNull
+
 android {
+    if (offlineFixture != null) {
+        sourceSets.named("androidTest") {
+            java.srcDir("src/offlineAndroidTest/java")
+            assets.srcDir(offlineFixture)
+        }
+    }
     namespace = "io.rahvane.app"
     compileSdk = 36
 
@@ -28,6 +36,12 @@ kotlin {
     jvmToolchain(17)
 }
 dependencies {
+    if (offlineFixture != null) {
+        androidTestImplementation("io.github.rallista:valhalla-mobile:0.6.1")
+        androidTestImplementation("io.github.rallista:valhalla-models:0.5.0")
+        androidTestImplementation("io.github.rallista:valhalla-models-config:0.5.0")
+        androidTestImplementation("com.squareup.moshi:moshi-kotlin:1.15.1")
+    }
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
