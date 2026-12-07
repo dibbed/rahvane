@@ -26,6 +26,29 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OfflineRoutingTest {
+    private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun verifyGraph(tileDir: File, expected: JSONObject) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val tiles = tileDir.walkTopDown().filter(File::isFile)
+            .map { it.relativeTo(tileDir).invariantSeparatorsPath to it }
+            .sortedBy { it.first }.toList()
+        assertEquals(expected.getInt("tileCount"), tiles.size)
+        assertEquals(expected.getLong("tileBytes"), tiles.sumOf { it.second.length() })
+        val buffer = ByteArray(64 * 1024)
+        for ((relative, tile) in tiles) {
+            val tileDigest = MessageDigest.getInstance("SHA-256")
+            tile.inputStream().use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    tileDigest.update(buffer, 0, count)
+                }
+            }
+            digest.update("$relative\n${tileDigest.digest().hex()}\n".toByteArray(Charsets.US_ASCII))
+        }
+        assertEquals("Android copied a different fixture graph", expected.getString("sha256"), digest.digest().hex())
+    }
     @Test fun resolvesPublicFixtureRoutesWithNoActiveNetwork() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -76,6 +99,8 @@ class OfflineRoutingTest {
             val responseAdapter = moshi.adapter(RouteResponse::class.java)
             val routes = JSONObject(assets.open("routes.json").bufferedReader().use { it.readText() })
             val reference = JSONObject(assets.open("linux-reference.json").bufferedReader().use { it.readText() })
+            verifyGraph(tileDir, reference.getJSONObject("graph"))
+            Log.i("RahvaneOfflineProbe", "graphIdentityMatch=true")
             val referenceRoutes = reference.getJSONArray("routes")
             val pairs = routes.getJSONArray("inside")
             assertEquals(pairs.length(), referenceRoutes.length())
@@ -121,7 +146,7 @@ class OfflineRoutingTest {
                     assertTrue(shape.isNotBlank())
                     val hash = MessageDigest.getInstance("SHA-256")
                         .digest(shape.toByteArray(Charsets.US_ASCII))
-                        .joinToString("") { "%02x".format(it) }
+                        .hex()
                     val linux = referenceRoutes.getJSONObject(i)
                     val summary = trip.getJSONObject("summary")
                     val lengthDelta = summary.getDouble("length") - linux.getDouble("lengthKm")

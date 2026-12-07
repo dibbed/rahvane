@@ -59,7 +59,10 @@ metadata, routing legality, or app-release validation. Map data copyright
 source extracts are from [Geofabrik](https://download.geofabrik.de/).
 
 The offline CI probe compares each public in-coverage request against the
-Linux Valhalla build using the exact same tile files and local-only settings.
+Linux Valhalla build using local-only settings. Before comparing routes, both
+runtimes independently hash the sorted graph paths and tile contents, and
+Android rejects a mismatch. The digest covers fixture identity, not licensing
+or suitability for release.
 Logs report whether encoded geometry hashes match and the signed changes in
 kilometers and seconds (Android minus Linux). This reports disagreements
 rather than masking them or using two fixtures to set a release threshold.

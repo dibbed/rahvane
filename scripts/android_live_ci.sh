@@ -78,11 +78,12 @@ with ZipFile(test) as apk:
 print(f"normalDebugApkBytes={app.stat().st_size} testApkWithFixtureBytes={test.stat().st_size}")
 PY
   adb logcat -d -s RahvaneOfflineProbe:I "*:S" |
-    grep -E 'tileBytes=|sameRouteMs=|parityCase=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
+    grep -E 'tileBytes=|sameRouteMs=|graphIdentityMatch=|parityCase=|outside fixture:|missing tiles:' | tee "$work/offline-probe.log"
   grep -q 'outside fixture:' "$work/offline-probe.log"
   grep -q 'missing tiles:' "$work/offline-probe.log"
   grep -q 'tileBytes=' "$work/offline-probe.log"
   grep -q 'sameRouteMs=' "$work/offline-probe.log"
+  grep -q 'graphIdentityMatch=true' "$work/offline-probe.log"
   grep -q 'parityCase=' "$work/offline-probe.log"
   exit
 fi
