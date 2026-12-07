@@ -103,7 +103,8 @@ ODbL 1.0; the reproducible source snapshots and provenance are under
 The embedded region catalog supports up to 16 distinct package identifiers
 and directories. Each entry declares date, bounding box, interior buffer
 and asset bytes. The current build packages only Gorgan; there is no remote
-region download, update or removal protocol. The packer and UI agree on
+region download or remote catalog update protocol. The local-copy manager
+is described below. The packer and UI agree on
 the catalog and each selected region must match its asset manifest.
 
 The optional hybrid mode tries the explicitly configured online server first,
@@ -142,3 +143,27 @@ history or token is saved. The night palette applies to the map and Compose
 UI and persists as a local preference. The normal server-only build remains
 separate. Physical-device GPS, battery, speech and road-safety evaluation
 remain outstanding.
+
+### Trusted local map copies
+
+The settings panel can import a ZIP using the Android document picker.
+Only an exact version already authorized by the APK catalog and manifest
+is accepted. The archive is not its own trust anchor. Every entry must
+match a known path, size and SHA-256 digest; extra, duplicate, missing and
+traversal entries fail. The total ZIP is bounded to 64 MB and installation
+requires that amount plus the declared unpacked size and 4 MB reserve.
+Files are verified in a private staging directory before an atomic rename.
+An existing version is immutable; reimport verifies rather than overwrites
+it. A failed import leaves the existing copy intact. Removal atomically
+retires the local copy, leaving the built-in APK data available. The
+local files are verified again before use by the native engine.
+
+The pack builder exports a matching ZIP alongside the tested APK with
+`--archive PATH`. Use the archive and APK from the same CI run. A different
+build may have different graph bytes. The offline engine selects the
+preferred installed region if both endpoints are covered, otherwise the
+newest known covering region. The current catalog contains only Gorgan.
+This is the local installation foundation, not a city download service.
+Remote updates require a reviewed distribution source, signed/versioned
+catalog, and qualified additional graphs. No remote pack is accepted merely
+because its own manifest hashes match.

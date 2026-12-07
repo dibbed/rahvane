@@ -68,7 +68,7 @@ internal class RouteProgress(private val route: Route) {
 }
 
 /** At most one reroute in an explicitly armed, foreground preview. */
-internal class RerouteGate(private val armed: Boolean) {
+internal class OneShotRerouteGate(private val armed: Boolean) {
     private var used = false
     fun accept(status: RouteStatus, fix: GpsFix, nowMs: Long, foreground: Boolean): Boolean {
         if (!armed || used || !foreground || status != RouteStatus.OFF_ROUTE || !freshFix(fix, nowMs)) return false

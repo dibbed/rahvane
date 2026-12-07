@@ -45,3 +45,25 @@ def test_pack_rejects_unexpected_graph_file(tmp_path):
     with pytest.raises(ValueError):
         pack(work, tmp_path / "assets")
     assert not (tmp_path / "assets").exists()
+
+def test_export_archive_contains_only_trusted_files(tmp_path):
+    from zipfile import ZipFile
+
+    from scripts.pack_offline_app import export_archive
+
+    root = tmp_path / "assets"
+    region = root / "gorgan"
+    region.mkdir(parents=True)
+    (region / "config.json").write_bytes(b"fixture")
+    (region / "manifest.json").write_text(json.dumps({
+        "files": {"config.json": {"bytes": 7, "sha256": hashlib.sha256(b"fixture").hexdigest()}}
+    }))
+    target = tmp_path / "pack.zip"
+    export_archive(region, target)
+    with ZipFile(target) as archive:
+        assert archive.namelist() == ["config.json"]
+        assert archive.read("config.json") == b"fixture"
+    (region / "config.json").write_bytes(b"altered")
+    with pytest.raises(ValueError):
+        export_archive(region, tmp_path / "bad.zip")
+    assert not (tmp_path / "bad.zip").exists()

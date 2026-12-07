@@ -9,11 +9,11 @@ import com.valhalla.config.models.ValhallaConfig
 import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.ValhallaResponse
 import java.io.File
-import java.security.MessageDigest
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class OfflinePlanner(context: Context, private val region: OfflineRegion? = GORGAN) {
+internal class OfflinePlanner(context: Context, private val region: OfflineRegion? = regions(context).firstOrNull()) {
     companion object {
         // The native wrapper uses one private config filename per application.
         private val nativeLock = Any()
@@ -23,33 +23,23 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
     private val activeRegion get() = requireNotNull(region)
     private val context = context.applicationContext
     private val assets = this.context.assets
-    private val manifest by lazy {
-        JSONObject(boundedRead(assets.open("${activeRegion.directory}/manifest.json"), 256_000)).also {
-            require(it.getString("region") == activeRegion.id)
-            require(it.getJSONObject("files").length() in 4..1000)
-        }
+    private val store = OfflinePackStore(this.context.filesDir)
+    private val trust by lazy {
+        TrustedPack.parse(activeRegion,
+            boundedRead(assets.open("${activeRegion.directory}/manifest.json"), 256_000))
     }
+
+    fun installed(): Boolean = region?.let(store::installed) == true
+
+    fun install(input: InputStream) = input.use { stream -> synchronized(nativeLock) { store.install(trust, stream) } }
+
+    fun remove() = synchronized(nativeLock) { store.remove(activeRegion) }
+
     private fun checkedBytes(relative: String, limit: Int): ByteArray {
-        require(relative in listOf("roads.geojson", "places.json", "config.json") ||
-            Regex("[0-9]+(?:/[0-9]+)*[.]gph").matches(relative.removePrefix("tiles/")) && relative.startsWith("tiles/"))
-        val expected = manifest.getJSONObject("files").getJSONObject(relative)
-        val size = expected.getInt("bytes")
-        require(size in 1..limit)
-        val bytes = assets.open("${activeRegion.directory}/$relative").use { input ->
-            val output = java.io.ByteArrayOutputStream(size)
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                require(output.size() + count <= size)
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray()
-        }
-        require(bytes.size == size)
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        require(hash == expected.getString("sha256"))
-        return bytes
+        val expected = trust.files.getValue(relative)
+        require(expected.bytes <= limit)
+        return store.read(trust, relative)
+            ?: readExact(assets.open("${activeRegion.directory}/$relative"), expected)
     }
     private val roadData by lazy { parseRoadMap(checkedBytes("roads.geojson", 8_000_000).toString(Charsets.UTF_8)) }
     private val placeIndex by lazy { parsePlaceIndex(checkedBytes("places.json", MAX_PLACE_BYTES).toString(Charsets.UTF_8)) }
@@ -61,9 +51,8 @@ internal class OfflinePlanner(context: Context, private val region: OfflineRegio
         require(activeRegion.contains(origin) && activeRegion.contains(destination) && origin != destination)
         val root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "gorgan-").toFile()
         try {
-            val files = manifest.getJSONObject("files")
             var total = 0L
-            val tileNames = files.keys().asSequence().filter { it.startsWith("tiles/") }.toList()
+            val tileNames = trust.files.keys.filter { it.startsWith("tiles/") }
             require(tileNames.isNotEmpty())
             for (relative in tileNames) {
                 val bytes = checkedBytes(relative, 8_000_000)

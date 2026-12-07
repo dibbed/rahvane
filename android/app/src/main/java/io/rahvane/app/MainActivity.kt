@@ -7,11 +7,12 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.CancellationSignal
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,7 +190,7 @@ class MainActivity : ComponentActivity() {
         }
         val monitor = RouteMonitor(shape)
         val progress = runCatching { RouteProgress(route) }.getOrNull()
-        val reroute = RerouteGate(autoReroute)
+        val reroute = OneShotRerouteGate(autoReroute)
         previewMonitor = monitor
         previewStatus = "در انتظار نمونهٔ تازه GPS"
         try {
@@ -343,7 +344,8 @@ class MainActivity : ComponentActivity() {
             runCatching { OfflinePlanner.regions(this) }.getOrDefault(emptyList())
         }
         var activeRegion by remember { mutableStateOf(regions.firstOrNull()) }
-        val offlinePlanner = remember(activeRegion) { OfflinePlanner(this, activeRegion) }
+        var packRevision by remember { mutableIntStateOf(0) }
+        val offlinePlanner = remember(activeRegion, packRevision) { OfflinePlanner(this, activeRegion) }
         var base by remember { mutableStateOf(if (BuildConfig.DEBUG) "http://10.0.2.2:8000" else "") }
         var token by remember { mutableStateOf("") }
         var origin by remember { mutableStateOf(if (BuildConfig.DEBUG || BuildConfig.OFFLINE_ROUTING) "36.84000, 54.43000" else "") }
@@ -506,6 +508,20 @@ class MainActivity : ComponentActivity() {
                 } finally { busy = false }
             }
         }
+        val importPack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null && !busy && activeRegion != null && BuildConfig.OFFLINE_ROUTING) {
+                val planner = offlinePlanner
+                launchRequest({
+                    val input = requireNotNull(contentResolver.openInputStream(uri))
+                    planner.install(input)
+                }, local = true) {
+                    plan = null
+                    places = emptyList()
+                    packRevision++
+                    message = "نسخه محلی بسته تأیید و نصب شد."
+                }
+            }
+        }
         LaunchedEffect(pendingReroute) {
             val (oldRoute, sample) = pendingReroute ?: return@LaunchedEffect
             val endpoint = parseCoordinate(destination)
@@ -528,7 +544,7 @@ class MainActivity : ComponentActivity() {
                 message = "مسیر آفلاین دوباره محاسبه شد. برای ادامه پایش، آن را دوباره شروع کنید."
             }
         }
-        LaunchedEffect(useOffline, activeRegion) {
+        LaunchedEffect(useOffline, activeRegion, packRevision) {
             if (useOffline) {
                 busy = true
                 try {
@@ -545,6 +561,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun requestPlan() {
+            if (busy) return
             val a = parseCoordinate(origin)
             val b = parseCoordinate(destination)
             val address = base
@@ -555,15 +572,18 @@ class MainActivity : ComponentActivity() {
                 messageIsError = true
                 message = "مبدا و مقصد معتبر و متفاوت انتخاب کنید."
             } else if (useOffline) {
-                if (activeRegion?.contains(a) != true || activeRegion?.contains(b) != true) {
+                val region = coveringRegion(regions, activeRegion, a, b)
+                if (region == null) {
                     messageIsError = true
                     message = "نقطه خارج از محدوده آزمایشی ${activeRegion?.name ?: "نقشه"} است."
-                } else launchRequest({
-                    offlinePlanner.plan(a, b)
-                }, local = true) {
-                    plan = it as Plan
-                    selected = 0
-                    searchOpen = false
+                } else {
+                    val planner = if (region == activeRegion) offlinePlanner else OfflinePlanner(this, region)
+                    launchRequest({ planner.plan(a, b) }, local = true) {
+                        activeRegion = region
+                        plan = it as Plan
+                        selected = 0
+                        searchOpen = false
+                    }
                 }
             } else if (secret.isBlank() || address.isBlank()) {
                 settingsOpen = true
@@ -703,6 +723,26 @@ class MainActivity : ComponentActivity() {
                                                 Text(region.name + " · " + localDigits(region.date) + " · " +
                                                     localDigits(String.format(Locale.US, "%.1f", region.assetBytes / 1e6)) + " MB")
                                             }, modifier = Modifier.testTag("region-" + region.id))
+                                        }
+                                        activeRegion?.let {
+                                            val installed = offlinePlanner.installed()
+                                            Text(if (installed) "نسخه محلی نصب شده است." else "نسخه داخلی APK آماده است.",
+                                                modifier = Modifier.testTag("pack-status"), style = MaterialTheme.typography.bodyMedium)
+                                            Text("فقط ZIP مطابق نسخه مورد اعتماد برنامه قابل نصب است. برای نصب، فضای موقت نیز لازم است.",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("pack-import"),
+                                                onClick = { importPack.launch(arrayOf("application/zip", "application/octet-stream")) }) {
+                                                Text("وارد کردن بسته از فایل")
+                                            }
+                                            if (installed) OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("pack-remove"),
+                                                onClick = {
+                                                    launchRequest({ offlinePlanner.remove() }, local = true) {
+                                                        plan = null
+                                                        places = emptyList()
+                                                        packRevision++
+                                                        message = "نسخه محلی حذف شد؛ بسته داخلی APK باقی است."
+                                                    }
+                                                }) { Text("حذف نسخه محلی") }
                                         }
                                         Text("© OpenStreetMap contributors · ODbL 1.0", style = MaterialTheme.typography.bodySmall)
                                     }

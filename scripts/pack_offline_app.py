@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from rahvane.places import PlaceIndex
 from scripts.offline_reference import graph_identity
@@ -79,12 +80,37 @@ def pack(work: Path, destination: Path) -> dict:
     return manifest
 
 
+def export_archive(region: Path, destination: Path) -> None:
+    """Export only files named by the generated, APK-trusted manifest."""
+    if destination.exists():
+        raise ValueError("Offline archive output already exists")
+    manifest = json.loads((region / "manifest.json").read_text(encoding="utf-8"))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        temporary = Path(directory) / "pack.zip"
+        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
+            for name, entry in sorted(manifest["files"].items()):
+                if name not in LIMITS and not re.fullmatch(r"tiles/[0-9]+(?:/[0-9]+)*[.]gph", name):
+                    raise ValueError("Invalid archive entry")
+                source = region / name
+                if source.is_symlink() or source.stat().st_size != entry["bytes"]:
+                    raise ValueError("Map file size mismatch")
+                data = source.read_bytes()
+                if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+                    raise ValueError("Map file hash mismatch")
+                archive.writestr(name, data)
+        temporary.rename(destination)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Package the pinned Gorgan graph for the Android preview")
     parser.add_argument("work", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--archive", type=Path)
     args = parser.parse_args()
     manifest = pack(args.work, args.destination)
+    if args.archive is not None:
+        export_archive(args.destination / "gorgan", args.archive)
     print(json.dumps({"region": manifest["region"], "graph": manifest["graph"],
                       "assetBytes": sum(entry["bytes"] for entry in manifest["files"].values())}))
 

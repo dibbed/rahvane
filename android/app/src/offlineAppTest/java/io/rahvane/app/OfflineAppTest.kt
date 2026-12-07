@@ -39,6 +39,36 @@ class OfflineAppTest {
         } finally { image.recycle() }
     }
 
+    @Test fun importsAndRemovesTrustedRegionWithoutNetwork() {
+        assertDisconnected()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val region = OfflinePlanner.regions(context).single()
+        val planner = OfflinePlanner(context, region)
+        val manifest = org.json.JSONObject(boundedRead(context.assets.open("${region.directory}/manifest.json"), 256_000))
+        val names = manifest.getJSONObject("files").keys().asSequence().toList()
+        val archive = java.io.File.createTempFile("map-test-", ".zip", context.cacheDir)
+        try {
+            java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
+                for (name in names) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(name))
+                    context.assets.open("${region.directory}/$name").use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            planner.install(archive.inputStream())
+            assertTrue(planner.installed())
+            assertEquals(1, planner.plan(Coordinate(36.84, 54.43), Coordinate(36.85, 54.44)).routes.size)
+            planner.remove()
+            assertFalse(planner.installed())
+            assertEquals(1, OfflinePlanner(context, region).plan(Coordinate(36.84, 54.43),
+                Coordinate(36.85, 54.44)).routes.size)
+            assertDisconnected()
+        } finally {
+            planner.remove()
+            archive.delete()
+        }
+    }
+
     @Test fun plansAndSearchesOnPhoneWithoutServer() {
         assertTrue(BuildConfig.OFFLINE_ROUTING)
         assertDisconnected()

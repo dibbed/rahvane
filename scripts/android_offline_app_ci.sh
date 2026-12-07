@@ -9,7 +9,7 @@ export ANDROID_SERIAL="${serials[0]}"
 bash scripts/cloud_prepare.sh
 work="$PWD/data/cloud-ci"
 export RAHVANE_OFFLINE_APP_PACK="$work/offline-app-assets"
-uv run python -m scripts.pack_offline_app "$work" "$RAHVANE_OFFLINE_APP_PACK" | tee "$work/reports/offline-app-pack.json"
+uv run python -m scripts.pack_offline_app "$work" "$RAHVANE_OFFLINE_APP_PACK" --archive "$work/gorgan-pack.zip" | tee "$work/reports/offline-app-pack.json"
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable

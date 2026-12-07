@@ -40,13 +40,13 @@ class NavigationControlsTest {
 
     @Test fun rerouteRequiresConsentFreshnessAndForegroundAndFiresOnce() {
         val sample = fix(36.845)
-        val gate = RerouteGate(true)
+        val gate = OneShotRerouteGate(true)
         assertFalse(gate.accept(RouteStatus.UNCERTAIN, sample, 1000, true))
         assertFalse(gate.accept(RouteStatus.OFF_ROUTE, sample, 1000, false))
         assertFalse(gate.accept(RouteStatus.OFF_ROUTE, sample, 12000, true))
         assertTrue(gate.accept(RouteStatus.OFF_ROUTE, sample, 1000, true))
         assertFalse(gate.accept(RouteStatus.OFF_ROUTE, sample, 1000, true))
-        assertFalse(RerouteGate(false).accept(RouteStatus.OFF_ROUTE, sample, 1000, true))
+        assertFalse(OneShotRerouteGate(false).accept(RouteStatus.OFF_ROUTE, sample, 1000, true))
         assertEquals(5000L, gpsIntervalMs(true))
         assertEquals(5f, gpsDistanceM(true), 0.0f)
     }
