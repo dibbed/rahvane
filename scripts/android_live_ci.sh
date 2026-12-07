@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 mkdir -p data/android-ci
 work="$PWD/data/android-ci"
 region=monaco
+if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline && "${RAHVANE_GPS_PREVIEW:-off}" == on ]]; then
+  echo "Run the GPS preview and offline network isolation probes separately" >&2
+  exit 2
+fi
 if [[ "${RAHVANE_ANDROID_MODE:-live}" == offline ]]; then
   region="${RAHVANE_OFFLINE_REGION:-monaco}"
 fi
@@ -115,5 +119,15 @@ for i in $(seq 1 30); do
 done
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/health
 curl --silent --fail --max-time 3 http://127.0.0.1:8000/ready
+gps_args=()
+if [[ "${RAHVANE_GPS_PREVIEW:-off}" == on ]]; then
+  # The preview probes foreground lifecycle only on the disposable hosted emulator.
+  [[ "${GITHUB_ACTIONS:-}" == true ]]
+  mapfile -t serials < <(adb devices | awk 'NR > 1 && $2 == "device" {print $1}')
+  [[ ${#serials[@]} == 1 && "${serials[0]}" == emulator-* ]]
+  export ANDROID_SERIAL="${serials[0]}"
+  adb shell cmd location set-location-enabled true
+  gps_args+=(-PrahvaneGpsPreview=true)
+fi
 cd android
-bash gradlew --no-daemon :app:connectedDebugAndroidTest
+bash gradlew --no-daemon :app:connectedDebugAndroidTest "${gps_args[@]}"
