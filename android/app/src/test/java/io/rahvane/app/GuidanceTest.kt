@@ -55,4 +55,34 @@ class GuidanceTest {
         assertFalse(isPreviewVoice("fa", false, true))
         assertFalse(isPreviewVoice("en", false, false))
     }
+
+    private fun anchoredPayload(): JSONObject {
+        val data = payload()
+        val route = data.getJSONArray("routes").getJSONObject(0)
+        route.put("geometry", org.json.JSONArray("[[54.43,36.84],[54.435,36.845],[54.44,36.85]]"))
+        val steps = route.getJSONObject("guidance").getJSONArray("steps")
+        for (i in 0 until steps.length()) steps.getJSONObject(i).put("shape_index", i)
+        return data
+    }
+
+    @Test fun exactShapeAnchorsSurviveRouteParsing() {
+        val steps = parsePlan(anchoredPayload()).routes.single().maneuvers
+        assertEquals(listOf(0, 1, 2), steps.map { it.shapeIndex })
+        assertEquals(90.0, steps[1].durationSeconds!!, 0.0)
+    }
+
+    @Test fun invalidOrPartialAnchorsAreDiscardedWithoutLosingPreview() {
+        for (bad in listOf(JSONObject.NULL, -1, 0, 2, 1.5, 999, "1", true)) {
+            val data = anchoredPayload()
+            data.getJSONArray("routes").getJSONObject(0).getJSONObject("guidance")
+                .getJSONArray("steps").getJSONObject(1).put("shape_index", bad)
+            val steps = parsePlan(data).routes.single().maneuvers
+            assertEquals(3, steps.size)
+            assertTrue(steps.all { it.shapeIndex == null })
+        }
+        val data = anchoredPayload()
+        data.getJSONArray("routes").getJSONObject(0).getJSONObject("guidance")
+            .getJSONArray("steps").getJSONObject(1).put("location", org.json.JSONArray("[54.436,36.845]"))
+        assertTrue(parsePlan(data).routes.single().maneuvers.all { it.shapeIndex == null })
+    }
 }

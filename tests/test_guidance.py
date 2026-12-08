@@ -63,3 +63,67 @@ def test_invalid_maneuver_location_keeps_planner_available():
     data["routes"][0]["legs"][0]["steps"][1]["maneuver"]["location"] = [54.9, 36.9]
     result = asyncio.run(fetch(data))
     assert result.routes[0].guidance is None
+
+
+def anchored_payload():
+    data = payload()
+    route = data["routes"][0]
+    a, b = route["geometry"]["coordinates"]
+    middle = [54.435, 36.845]
+    route["geometry"]["coordinates"] = [a, a, middle, b]
+    depart, arrive = route["legs"][0]["steps"]
+    depart["geometry"] = {"type": "LineString", "coordinates": [a, middle]}
+    turn = {
+        "distance": 800, "duration": 80, "name": "",
+        "driving_side": "right",
+        "maneuver": {"type": "turn", "modifier": "right", "location": middle},
+        "geometry": {"type": "LineString", "coordinates": [middle, b]},
+    }
+    arrive["geometry"] = {"type": "LineString", "coordinates": [b, b]}
+    route["legs"][0]["steps"] = [depart, turn, arrive]
+    return data
+
+
+def test_step_shapes_anchor_to_original_route_indices():
+    route = asyncio.run(fetch(anchored_payload())).routes[0]
+    assert [step.shape_index for step in route.guidance.steps] == [0, 2, 3]
+
+
+@pytest.mark.parametrize("damage", ["wrong_shape", "missing_shape", "wrong_location"])
+def test_unmatched_steps_have_no_progress_anchors(damage):
+    data = anchored_payload()
+    step = data["routes"][0]["legs"][0]["steps"][1]
+    if damage == "wrong_shape":
+        step["geometry"]["coordinates"].insert(1, [54.436, 36.846])
+    elif damage == "missing_shape":
+        del step["geometry"]
+    else:
+        step["maneuver"]["location"] = [54.436, 36.846]
+    route = asyncio.run(fetch(data)).routes[0]
+    assert route.guidance is not None
+    assert all(step.shape_index is None for step in route.guidance.steps)
+
+
+def test_terminal_duplicate_preserves_last_index():
+    data = anchored_payload()
+    geometry = data["routes"][0]["geometry"]["coordinates"]
+    geometry.append(geometry[-1])
+    route = asyncio.run(fetch(data)).routes[0]
+    assert [step.shape_index for step in route.guidance.steps] == [0, 2, 4]
+
+
+@pytest.mark.parametrize("damage", ["boolean", "truncated", "zero_span", "wrong_type"])
+def test_invalid_step_geometry_retains_preview_without_anchors(damage):
+    data = anchored_payload()
+    steps = data["routes"][0]["legs"][0]["steps"]
+    if damage == "boolean":
+        steps[1]["geometry"]["coordinates"][0] = [True, 36.845]
+    elif damage == "truncated":
+        steps[1]["geometry"]["coordinates"].pop()
+    elif damage == "zero_span":
+        steps[0]["geometry"]["coordinates"] = [steps[0]["maneuver"]["location"]]
+    else:
+        steps[1]["geometry"]["type"] = "Point"
+    route = asyncio.run(fetch(data)).routes[0]
+    assert route.guidance is not None
+    assert all(step.shape_index is None for step in route.guidance.steps)
