@@ -67,6 +67,8 @@ async def explore(engine: str, cases: list[dict]) -> dict:
                 row = {"status": f"http_{exc.response.status_code}"}
             except ProviderError as exc:
                 row = {"status": exc.status}
+                if exc.reason is not None:
+                    row["reason"] = exc.reason
             except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
                 row = {"status": type(exc).__name__}
             rows.append({"name": case["name"], "band": case["band"], **row})
@@ -86,6 +88,7 @@ async def explore(engine: str, cases: list[dict]) -> dict:
     return {
         "engine": engine, "scope": "unlabeled_public_road_pairs",
         "counts": dict(Counter(row["status"] for row in rows)),
+        "rejection_reasons": dict(Counter(row["reason"] for row in rows if "reason" in row)),
         "outside_graph": negative, "rows": rows,
     }
 
