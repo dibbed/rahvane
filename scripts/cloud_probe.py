@@ -92,6 +92,14 @@ async def probe(cases: list[dict], token: str, *, url: str = LOOPBACK) -> dict:
         if (await client.post("/v1/routes", json=cases[0],
                               headers={"Authorization": "Bearer invalid"})).status_code != 401:
             raise ValueError("Authorization guard failed")
+        if (await client.get("/v1/providers/health",
+                             headers={"Authorization": "Bearer invalid"})).status_code != 401:
+            raise ValueError("Provider health authorization guard failed")
+        health = await client.get("/v1/providers/health")
+        health.raise_for_status()
+        before = health.json()["providers"]
+        if len(before) != 1 or before[0]["provider"] != "valhalla":
+            raise ValueError("Unexpected provider configuration")
         if (await client.post("/v1/routes", content=b"x" * 16385)).status_code != 413:
             raise ValueError("Body limit failed")
         if (await client.post("/v1/routes", json={})).status_code != 422:
@@ -122,10 +130,26 @@ async def probe(cases: list[dict], token: str, *, url: str = LOOPBACK) -> dict:
             )
             if response.status_code != 204:
                 raise ValueError("Synthetic trip cleanup failed")
+        batches = [await measure_batch(client, cases, 10, c) for c in (1, 4, 8)]
+        health = await client.get("/v1/providers/health")
+        health.raise_for_status()
+        after = health.json()["providers"]
+        expected = len(cases) + sum(batch["successful"] for batch in batches)
+        if (
+            health.headers.get("Cache-Control") != "no-store"
+            or len(after) != 1 or after[0]["provider"] != "valhalla"
+            or after[0]["completed"] - before[0]["completed"] != expected
+            or after[0]["circuit"] != "closed" or after[0]["last_status"] != "ok"
+            or after[0]["inflight"] != 0
+            or after[0]["blocked"] != before[0]["blocked"]
+            or after[0]["cancelled"] != before[0]["cancelled"]
+        ):
+            raise ValueError("Provider health accounting did not match successful route calls")
         return {
             "protocol_cases": len(cases),
             "real_travel_observations": 0,
-            "batches": [await measure_batch(client, cases, 10, c) for c in (1, 4, 8)],
+            "batches": batches,
+            "provider_health": after,
         }
 
 
