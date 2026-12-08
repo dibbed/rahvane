@@ -91,3 +91,68 @@ A larger benchmark must cover long routes, negative cases, legal turns,
 parallel roads, graph construction resources and matched real trips.
 Repeat under randomized engine order, controlled process limits and
 recorded hardware before interpreting small timing differences.
+
+
+## Extended feasibility run
+
+[Run 47988173165](https://github.com/dibbed/rahvane/actions/runs/47988173165)
+at commit 74f0abceb911b99f8d836960f1a6fe84b7d957e6 completed both jobs.
+The three engines again passed all 540 repeated requests. The new
+exploratory sample comprises 300 distinct ordered origin/destination
+pairs, drawn deterministically from interior road vertices of the same
+Gorgan fixture, with 100 pairs in each straight-line distance band.
+The case-file SHA-256 was identical for all three engines:
+bfcc83cd8a4229bbf298c90d0647c38564af1f589415ba959d5af84149512180.
+
+| Straight-line distance | Valhalla accepted | OSRM accepted | GraphHopper accepted |
+| --- | ---: | ---: | ---: |
+| 200-1500 m | 98/100 | 97/100 | 98/100 |
+| 1500-4000 m | 100/100 | 99/100 | 100/100 |
+| 4000-12000 m | 94/100 | 84/100 | 93/100 |
+| Total | 292/300 | 280/300 | 291/300 |
+
+The other responses were rejected as invalid_response by the common
+validator: 8, 20 and 9 respectively. All three accepted the same 280
+cases; eight were rejected by all. There were 863 accepted responses
+among 900 engine/case combinations. The sampled vertices are not
+independently verified eligible driving endpoints and can include
+non-car highways. The validator reports a generic reason, so do not
+attribute every rejection to a routing defect. Investigating snap
+distance, route distance consistency and access restrictions in rejected
+cases is part of the next route-quality study. None of the observed rates
+is a measured accuracy, route legality or expected-route availability rate.
+
+The out-of-coverage control, two points near (0,0), was rejected by all
+three engines. Valhalla and GraphHopper returned HTTP 400; OSRM's response
+failed shared route validation. The latter is not evidence that OSRM
+natively refused the request. The benchmark succeeds when its pinned
+regression requests and rejection control pass and exploratory results
+are reported, not when every unlabelled case yields a route.
+
+The repeated p95 at concurrency 8 was 19.618 ms for Valhalla, 8.217 ms for
+OSRM and 20.667 ms for GraphHopper. This supports retaining OSRM as a speed
+baseline. Do not select a fastest ETA as the most accurate one.
+
+### pgRouting feasibility
+
+The same run separately installed the Ubuntu packaged pgRouting 3.6.1
+extension (3.6.1-1ubuntu0.1) on PostgreSQL 16.16. The isolated database
+used a Unix socket and a synthetic directed graph. All five assertions
+passed: shortest cost, forbidden reverse traversal, changed path after
+a cost update, no path after closures, and avoidance of an omitted
+forbidden transition in an edge-state graph.
+
+This establishes the suitability of SQL graph experiments. It is not an
+OSM import, real turn-restriction qualification, map-matching benchmark
+or comparable pgRouting latency result. The application would need a
+road topology import, point snapping, directed access rules, turn-state
+construction and geometry reconstruction before using it as a driving
+engine. See the [pgRouting manual](https://docs.pgrouting.org/) for
+available algorithms and version-specific maturity; a shortest-path
+function alone cannot supply that model.
+
+The architecture decision remains Valhalla for the independent alpha,
+with OSRM and GraphHopper for comparisons and pgRouting for controlled
+graph experiments. Field-verified legality, labelled expected-route and
+negative cases, and comparative travel-time evaluation are later
+validation gates, not evidence produced by this run.

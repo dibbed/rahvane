@@ -16,6 +16,16 @@ baseline while the commercial provider gates in
 | Risk-aware routing | [Fan, Kalaba and Moore (2005)](https://doi.org/10.1007/s10957-005-7498-5) maximize on-time arrival probability under stochastic travel-time distributions. [Robust-routing research](https://www.sciencedirect.com/science/article/pii/S0377221718309214) describes a tradeoff between robustness and time. | Compare expected-time ranking with a user-selected uncertainty cost only after distribution calibration. Do not add edge quantiles as if independent or imply a guaranteed arrival time. |
 | Uncertainty calibration | [Conformal prediction beyond exchangeability](https://doi.org/10.1214/23-AOS2276) addresses drift that can invalidate ordinary exchangeability-based coverage. | Existing split residual intervals remain research output. Measure coverage and width on later trips and held-out regions; revert to the uncalibrated baseline when evidence is stale. |
 
+Personalized route recommendation research using
+[collaborative filtering of GPS trajectories](https://doi.org/10.1080/17538947.2017.1326535)
+and an [empirical shortest-path study](https://doi.org/10.1371/journal.pone.0134322)
+suggest that predicted fastest paths do not necessarily describe actual
+driver preferences. Neither supports learning individual preferences
+without consent or a comparable holdout. Adaptive sensor weighting
+[ABAFT](https://doi.org/10.1080/15472450.2023.2228198) is a further
+research lead, not permission to combine proprietary feeds or evidence
+that the same improvement transfers to Iran.
+
 A route fusion experiment must first align permitted provider geometries to
 one versioned directed graph, validate connectivity, turn/access restrictions
 and the entire candidate with the independent engine, then evaluate the

@@ -64,6 +64,8 @@ a qualified pre-trip preview of supported maneuvers when enabled by the
 operator. This is not live voice guidance, on-device route calculation or
 validated navigation while driving.
 
+For the architecture decision and independent engine results, see the [phase-zero review](docs/phase-zero.md) and [engine comparison](docs/engine-benchmark.md).
+
 For development evidence, see the [local workload benchmark](docs/routing-benchmark.md)
 and [desktop offline graph check](docs/offline-routing.md). Neither is a
 production or on-device performance claim.

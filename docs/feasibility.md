@@ -137,7 +137,7 @@ The original Valhalla measurements are documented in
 [routing-benchmark.md](routing-benchmark.md). The first measured
 three-engine comparison is now in [engine-benchmark.md](engine-benchmark.md).
 All three engines passed the bounded public cases on one hosted runner;
-pgRouting and independent route-quality validation remain outstanding.
+the extended run adds a 300-case exploratory sample and a separate pgRouting SQL proof. Independent route-quality validation and a production-grade pgRouting import remain outstanding.
 
 For an engine decision beyond the current alpha, pin each engine and its
 profile, use the same dated Gorgan extract, country metadata where supported
@@ -162,8 +162,8 @@ route sources. This is not a novelty claim. Research on
 benchmarking ambiguity and route adherence rather than trusting nearest
 road geometry. The time-dependent routing research linked above motivates
 explicit time validity and comparable departure conditions. The current
-architecture uses these distinctions: independent routing is always
-available within qualified coverage, provider results are validated
+architecture uses these distinctions: independent routing is supported
+within qualified coverage, provider results are validated
 before ranking, edge overlap is not route fusion, and calibrated ranking
 stays offline until supported by independent observations.
 
@@ -185,9 +185,6 @@ safety requirements and the approved cost budget.
 
 Phase-zero decision: proceed with the independent engine and keep
 commercial providers disabled. The repository and chosen architecture
-already exist. Outstanding gates are the expanded engine comparison and route-quality
-validation, owner agreement on the [proposed pilot targets and research
-decisions](research-decisions.md), and provider permission, pricing and
-live compatibility. Dataset reviews do not establish reuse rights.
+already exist. See [the phase-zero decision record](phase-zero.md) for the completed research scope and the remaining feature-specific gates. Dataset reviews do not establish reuse rights.
 No provider credentials, service purchases, private data collection or
 production deployment are authorized by this review.
