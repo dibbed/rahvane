@@ -15,11 +15,35 @@ time spent waiting for that semaphore. A timeout or rejected batch
 cannot make another valid provider result disappear. Caller cancellation
 propagates. The reused HTTP client has bounded connections and explicit
 timeouts; the Valhalla adapter refuses redirects even if a different
-client configuration would allow them. No automatic retries are enabled
-in this alpha: retrying a failed route inside a short deadline can amplify
-load or consume a commercial quota. Per-provider backoff, circuit
-breakers, rate quotas and historical health tracking should be introduced
-with a measured need and an approved live provider contract.
+client configuration would allow them.
+
+## Provider health and retry policy
+
+The independent Valhalla adapter permits one additional attempt only
+after an HTTPX ConnectTimeout, after a 100 ms backoff. Read timeouts,
+connection errors (including certificate failures), HTTP errors, malformed
+responses and no-route results are not retried. The router's existing
+overall deadline covers the original call, backoff and retry; no new
+deadline is granted. Commercial adapters do not inherit this retry.
+
+The per-process router opens a provider circuit for 30 seconds after
+three consecutive completed transport failures, or immediately after a
+rate-limit response. Valid Retry-After headers on Valhalla 429 or 5xx
+responses extend the cooldown. The minimum cooldown is 30 seconds.
+Queued requests that time out before entering a provider and caller
+cancellation do not count as upstream failures. During the cooldown,
+the public status is unavailable and no upstream call is made.
+After expiry, one caller may probe the provider; a valid route or
+explicit no-route result closes the circuit. Failed probes reopen it.
+Other providers remain eligible. Already-in-flight completions cannot
+close a newer circuit or shorten a newer service-requested cooldown.
+
+The state is in memory, scoped to a router and its event loop. It is
+not a distributed rate limiter, provider quota tracker or persistent
+health history. A restart resets the cooldown; already-in-flight calls
+are not cancelled by opening a circuit. Provider-specific commercial
+rate limits, retries and quotas must be designed against an approved
+contract before activation.
 
 ## Route rejection diagnostics
 
@@ -44,6 +68,15 @@ without weakening them. Run the independent engine benchmark on the
 pinned Gorgan fixture and compare its rejection_reasons output with the
 previous [engine report](engine-benchmark.md). Unlabelled points do not
 prove that any individual failure is a routing defect.
+
+The [diagnostic run 48005603459](https://github.com/dibbed/rahvane/actions/runs/48005603459)
+reproduced the 300-case sample for each engine. All 37 rejections came
+from the unchanged endpoint snap limit: Valhalla 5 origin / 3 destination,
+OSRM 12 / 8, and GraphHopper 6 / 3. No first-failure speed, degenerate
+geometry or distance-below-shape reason was reported. This distinguishes
+the rejection mechanism from its underlying cause; road eligibility,
+access restrictions and extract coverage still require investigation.
+The acceptance threshold was not relaxed.
 
 The current comparison is driving-only, static-cost for the independent
 engine. Receipt time is not traffic observation time. Restrictions and

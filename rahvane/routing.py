@@ -3,6 +3,7 @@ import json
 import logging
 import math
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from itertools import pairwise
 from typing import Annotated, Literal, Protocol
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rahvane.comparison import Comparison, compare_routes
 from rahvane.guidance import GuidancePreview, parse_guidance
+from rahvane.provider_health import ProviderHealth
 from rahvane.ranking import Ranking, rank_routes
 
 logger = logging.getLogger(__name__)
@@ -80,10 +82,29 @@ RejectionReason = Literal[
 
 
 class ProviderError(Exception):
-    def __init__(self, status: Status, *, reason: RejectionReason | None = None):
+    def __init__(
+        self, status: Status, *, reason: RejectionReason | None = None, retry_after_s: float = 0
+    ):
         self.status = status
         self.reason = reason
+        self.retry_after_s = retry_after_s
         super().__init__(status)
+
+
+def retry_after_seconds(value: str | None) -> float:
+    if value is None:
+        return 0
+    try:
+        if value.strip().isascii() and value.strip().isdigit():
+            delay = float(value)
+        else:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:
+                return 0
+            delay = (date - datetime.now(UTC)).total_seconds()
+        return max(0, delay) if math.isfinite(delay) else 0
+    except (ValueError, TypeError, OverflowError):
+        return 0
 
 
 class Provider(Protocol):
@@ -132,6 +153,18 @@ class Valhalla:
         self.url = base_url.rstrip("/") + "/route"
 
     async def routes(self, request: RouteRequest) -> list[Route]:
+        for attempt in range(2):
+            try:
+                return await self._routes_once(request)
+            except ProviderError as exc:
+                # A connect timeout precedes sending the request. Do not retry
+                # TLS errors, read timeouts, HTTP errors or commercial adapters.
+                if attempt or not isinstance(exc.__cause__, httpx.ConnectTimeout):
+                    raise
+                await asyncio.sleep(0.1 * 2**attempt)
+        raise AssertionError("unreachable")
+
+    async def _routes_once(self, request: RouteRequest) -> list[Route]:
         include_guidance = request.include_guidance and self.guidance_country == "IR"
         try:
             async with self.client.stream(
@@ -149,9 +182,15 @@ class Valhalla:
                 },
             ) as response:
                 if response.status_code == 429:
-                    raise ProviderError("rate_limited")
+                    raise ProviderError(
+                        "rate_limited",
+                        retry_after_s=retry_after_seconds(response.headers.get("Retry-After")),
+                    )
                 if response.status_code >= 500:
-                    raise ProviderError("unavailable")
+                    raise ProviderError(
+                        "unavailable",
+                        retry_after_s=retry_after_seconds(response.headers.get("Retry-After")),
+                    )
                 if response.status_code not in (200, 400):
                     raise ProviderError("unavailable")
                 body = bytearray()
@@ -218,15 +257,23 @@ class Router:
         self.providers = configured
         self.deadline_s = deadline_s
         self.slots = asyncio.Semaphore(concurrency)
+        self.health = {name: ProviderHealth() for name in names}
 
     async def route(self, request: RouteRequest) -> RouteResult:
         async def fetch(provider: Provider):
             start = asyncio.get_running_loop().time()
             routes: list[Route] = []
             status: Status = "ok"
+            health = self.health[provider.name]
+            ticket = None
+            retry_after_s = 0
+            outcome: Status | None = None
             try:
                 async with asyncio.timeout(self.deadline_s):
                     async with self.slots:
+                        ticket = health.acquire(asyncio.get_running_loop().time())
+                        if ticket is None:
+                            raise ProviderError("unavailable")
                         candidates = await provider.routes(request)
                         if not isinstance(candidates, list) or len(candidates) > 3:
                             raise ProviderError("invalid_response")
@@ -237,15 +284,22 @@ class Router:
                         routes = candidates
                 if not routes:
                     status = "no_route"
+                outcome = status
             except TimeoutError:
-                status = "timeout"
+                outcome = status = "timeout"
             except ProviderError as exc:
-                status = exc.status
+                outcome = status = exc.status
+                retry_after_s = exc.retry_after_s
             # A provider is a failure boundary; cancellation still propagates.
             except Exception as exc:  # noqa: BLE001
                 # Do not log upstream bodies or user coordinates.
                 logger.error("Routing provider %s failed (%s)", provider.name, type(exc).__name__)
-                status = "unavailable"
+                outcome = status = "unavailable"
+            finally:
+                if ticket is not None:
+                    health.finish(
+                        ticket, outcome, asyncio.get_running_loop().time(), retry_after_s
+                    )
             elapsed = asyncio.get_running_loop().time() - start
             return routes, ProviderResult(
                 provider=provider.name, status=status, latency_ms=elapsed * 1000
