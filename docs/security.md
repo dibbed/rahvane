@@ -15,7 +15,7 @@ The security workflow audits the locked Python runtime requirements and npm depe
 
 The original historical Gitleaks exception identifies a constant used by the original loopback-only Docker smoke fixture, introduced in `9be7027`. The current smoke test generates a disposable token. No rules or paths are broadly excluded.
 
-The Alpine runtime removes build-time uv and applies available OS updates. On 2026-12-07 Grype still reported four high-severity sqlite-libs findings (CVE-2026-119586, CVE-2026-119373, CVE-2026-119379, CVE-2026-119374), without a fixed package version. The image scan fails and must remain a deployment gate. Local development checks are not production clearance.
+The previous Alpine runtime reported four high-severity sqlite-libs findings on 2026-12-07 (CVE-2026-119586, CVE-2026-119373, CVE-2026-119379, CVE-2026-119374). The Ubuntu 24.04 LTS runtime uses distribution Python 3.12 and requires libsqlite3-0 at least 3.45.1-1ubuntu2.12, the vendor backport for the three library findings. See the [Ubuntu advisory](https://ubuntu.com/security/notices/USN-9511-1). The SQLite command-line shell and build-time uv are excluded from the runtime. The image scan remains a deployment gate without vulnerability exceptions. A successful scan is not production clearance.
 
 ## Local resource and database limits
 

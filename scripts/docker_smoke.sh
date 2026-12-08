@@ -29,11 +29,16 @@ test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container")" 
 docker exec "$container" sh -c 'grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/1/status && grep -Eq "^CapEff:[[:space:]]+0+$" /proc/1/status'
 docker exec "$container" sh -c '! touch /app/should-not-write 2>/dev/null'
 docker exec "$container" sh -c '! command -v uv >/dev/null 2>&1'
+docker exec "$container" sh -c '! command -v sqlite3 >/dev/null 2>&1'
+docker exec "$container" sh -c 'version=$(dpkg-query -W -f=\${Version} libsqlite3-0); echo "SQLite package: $version"; dpkg --compare-versions "$version" ge 3.45.1-1ubuntu2.12'
 docker exec "$container" /app/.venv/bin/python -c '
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 from rahvane.trips import TripStore
+assert sys.version_info[:2] == (3, 12)
+print("Python", sys.version.split()[0], "SQLite", sqlite3.sqlite_version)
 with tempfile.TemporaryDirectory() as directory:
     store = TripStore(Path(directory) / "smoke.sqlite")
     with store.transaction() as db:
