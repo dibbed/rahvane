@@ -86,6 +86,7 @@ graphhopper:
     - profile: car
   profiles_lm: []
   graph.encoded_values: car_access, car_average_speed, road_access
+  import.osm.ignored_highways: footway,construction,cycleway,path,steps
   prepare.ch.threads: 1
 server:
   application_connectors:
