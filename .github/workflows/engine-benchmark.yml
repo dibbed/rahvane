@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/compare_engines.py'
+      - 'scripts/explore_engine_coverage.py'
+      - 'scripts/pgrouting_probe.*'
+      - 'tests/test_explore_engine_coverage.py'
       - 'scripts/run_engine_benchmark.sh'
       - 'tests/test_compare_engines.py'
       - '.github/workflows/engine-benchmark.yml'
@@ -29,6 +32,7 @@ jobs:
           java-version: '17'
       - run: pip install uv==0.13.4
       - run: uv sync --locked
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends osmium-tool
       - name: Valhalla
         id: valhalla
         run: bash scripts/run_engine_benchmark.sh valhalla
@@ -45,3 +49,13 @@ jobs:
           path: data/engine-comparison/*/report/
           retention-days: 7
           if-no-files-found: warn
+
+  pgrouting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-16-pgrouting postgresql-16-postgis-3
+      - run: bash scripts/pgrouting_probe.sh

@@ -115,6 +115,12 @@ for _ in {1..60}; do
 done
 (echo >/dev/tcp/127.0.0.1/"$port") 2>/dev/null
 uv run python -m scripts.compare_engines --engine "$engine" --pid "$pid" --cases tests/scenarios/gorgan.json > "$report/routes.json"
+if [[ ! -f "$root/exploratory-cases.json" ]]; then
+  bash scripts/prepare_web_map.sh "$work/gorgan.osm.pbf" "$root/roads.geojson"
+  uv run python -m scripts.explore_engine_coverage --roads "$root/roads.geojson" --cases "$root/exploratory-cases.json"
+fi
+cp "$root/exploratory-cases.json" "$report/exploratory-cases.json"
+uv run python -m scripts.explore_engine_coverage --engine "$engine" --cases "$root/exploratory-cases.json" > "$report/exploratory.json"
 if [[ "$engine" == valhalla ]]; then
   uv run python -m scripts.check_graph --url http://127.0.0.1:18002 --cases tests/scenarios/gorgan.json --country IR --side right > "$report/qualification.json"
 fi
