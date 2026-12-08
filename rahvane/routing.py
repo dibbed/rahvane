@@ -73,9 +73,16 @@ class RouteResult(BaseModel):
     trip_receipts: list[str | None] | None = None
 
 
+RejectionReason = Literal[
+    "origin_snap", "destination_snap", "implausible_speed",
+    "degenerate_geometry", "distance_below_shape",
+]
+
+
 class ProviderError(Exception):
-    def __init__(self, status: Status):
+    def __init__(self, status: Status, *, reason: RejectionReason | None = None):
         self.status = status
+        self.reason = reason
         super().__init__(status)
 
 
@@ -98,17 +105,18 @@ def validate_route(route: Route, request: RouteRequest) -> None:
     destination = (request.destination.lon, request.destination.lat)
     # A generous snap limit catches mismatched endpoints, not road legality.
     snap_limit_m = 250
-    if (
-        distance_m(origin, route.geometry[0]) > snap_limit_m
-        or distance_m(destination, route.geometry[-1]) > snap_limit_m
-        or route.distance_m / route.duration_s > 55
-        or len(set(route.geometry)) < 2
-    ):
-        raise ProviderError("invalid_response")
+    if distance_m(origin, route.geometry[0]) > snap_limit_m:
+        raise ProviderError("invalid_response", reason="origin_snap")
+    if distance_m(destination, route.geometry[-1]) > snap_limit_m:
+        raise ProviderError("invalid_response", reason="destination_snap")
+    if route.distance_m / route.duration_s > 55:
+        raise ProviderError("invalid_response", reason="implausible_speed")
+    if len(set(route.geometry)) < 2:
+        raise ProviderError("invalid_response", reason="degenerate_geometry")
     shape_length = sum(distance_m(a, b) for a, b in pairwise(route.geometry))
     # Allow for differences between engine distance and sampled geometry.
     if route.distance_m + max(20, shape_length * 0.05) < shape_length:
-        raise ProviderError("invalid_response")
+        raise ProviderError("invalid_response", reason="distance_below_shape")
 
 
 class Valhalla:
@@ -129,6 +137,7 @@ class Valhalla:
             async with self.client.stream(
                 "POST",
                 self.url,
+                follow_redirects=False,
                 json={
                     "locations": [request.origin.model_dump(), request.destination.model_dump()],
                     "costing": "auto",
@@ -195,7 +204,18 @@ class Valhalla:
 
 class Router:
     def __init__(self, providers: list[Provider], deadline_s: float = 5, concurrency: int = 8):
-        self.providers = providers
+        if (type(deadline_s) not in (int, float)
+                or not math.isfinite(deadline_s) or deadline_s <= 0):
+            raise ValueError("Provider deadline must be positive and finite")
+        if type(concurrency) is not int or concurrency < 1:
+            raise ValueError("Provider concurrency must be a positive integer")
+        configured = tuple(providers)
+        names = [provider.name for provider in configured]
+        if any(not isinstance(name, str) or not name.strip() for name in names):
+            raise ValueError("Provider names must be nonempty strings")
+        if len(set(names)) != len(names):
+            raise ValueError("Provider names must be unique")
+        self.providers = configured
         self.deadline_s = deadline_s
         self.slots = asyncio.Semaphore(concurrency)
 
