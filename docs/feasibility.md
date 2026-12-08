@@ -9,7 +9,7 @@
 
 ## Independent engine
 
-[Valhalla](https://github.com/valhalla/valhalla) is the provisional first engine because its API supports alternate routes, map matching and time-dependent costing with suitable traffic data. Traffic feeds are not included simply by importing OSM. [OSRM](https://github.com/Project-OSRM/osrm-backend) is a useful baseline; [GraphHopper](https://github.com/graphhopper/graphhopper) offers customizable routing; [pgRouting](https://github.com/pgRouting/pgrouting) enables SQL-level graph experiments but requires more graph preparation. Valhalla (MIT), OSRM (BSD-2-Clause), GraphHopper (Apache-2.0) and pgRouting (GPL-2.0) have distinct license obligations. MapLibre GL JS and Ferrostar use BSD-3-Clause. No comparative CPU, RAM or route quality benchmark has been run.
+[Valhalla](https://github.com/valhalla/valhalla) is the provisional first engine because its API supports alternate routes, map matching and time-dependent costing with suitable traffic data. Traffic feeds are not included simply by importing OSM. [OSRM](https://github.com/Project-OSRM/osrm-backend) is a useful baseline; [GraphHopper](https://github.com/graphhopper/graphhopper) offers customizable routing; [pgRouting](https://github.com/pgRouting/pgrouting) enables SQL-level graph experiments but requires more graph preparation. Valhalla (MIT), OSRM (BSD-2-Clause), GraphHopper (Apache-2.0) and pgRouting (GPL-2.0) have distinct license obligations. MapLibre GL JS and Ferrostar use BSD-3-Clause. See the [independent engine benchmark](engine-benchmark.md) for the initial CPU, RAM and response-time comparison; road quality remains unverified.
 
 [Valhalla API](https://valhalla.github.io/valhalla/api/route/api-reference/) documents OSRM response format and GeoJSON geometry. Start with a two-point driving request, no additional travel-mode claims. [Geofabrik Iran](https://download.geofabrik.de/asia/iran.html) provides a PBF extract. Use an appropriately buffered Gorgan-area extract, record its timestamp and checksum, then build tiles using a pinned Valhalla version following upstream build documentation. Docker was not available on the initial Windows environment. A local Gorgan graph and live HTTP routing were verified using Windows and WSL; see [local engine validation](local-engine.md).
 
@@ -133,11 +133,11 @@ country metadata, turn restrictions, routing legality and boundary behavior
 require local qualification. Do not infer Iran route quality from the
 availability of an import format.
 
-The current Valhalla measurements are documented in
-[routing-benchmark.md](routing-benchmark.md). They establish feasibility,
-not a performance ranking. Alternative engine binaries were not available
-in the checked WSL environment. No comparative latency, CPU, RSS, graph
-size, build time or accuracy measurements are reported.
+The original Valhalla measurements are documented in
+[routing-benchmark.md](routing-benchmark.md). The first measured
+three-engine comparison is now in [engine-benchmark.md](engine-benchmark.md).
+All three engines passed the bounded public cases on one hosted runner;
+pgRouting and independent route-quality validation remain outstanding.
 
 For an engine decision beyond the current alpha, pin each engine and its
 profile, use the same dated Gorgan extract, country metadata where supported
@@ -185,8 +185,9 @@ safety requirements and the approved cost budget.
 
 Phase-zero decision: proceed with the independent engine and keep
 commercial providers disabled. The repository and chosen architecture
-already exist. Outstanding gates are the comparative engine run, deeper
-review of candidate datasets and research implementations, agreed numeric
-pilot thresholds, and provider permission, pricing and live compatibility.
+already exist. Outstanding gates are the expanded engine comparison and route-quality
+validation, owner agreement on the [proposed pilot targets and research
+decisions](research-decisions.md), and provider permission, pricing and
+live compatibility. Dataset reviews do not establish reuse rights.
 No provider credentials, service purchases, private data collection or
 production deployment are authorized by this review.
