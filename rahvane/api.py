@@ -18,6 +18,7 @@ from rahvane.evaluation import Observation
 from rahvane.limits import ApiLimits
 from rahvane.map_matching import MatchRequest, MatchResult, match_trace
 from rahvane.places import PlaceIndex, PlaceQuery, PlaceResult
+from rahvane.provider_health import ProviderHealthResponse
 from rahvane.routing import Router, RouteRequest, RouteResult, Valhalla
 from rahvane.trips import Completion, PredictionReceipts, StartTrip, TripHandle, TripStore
 
@@ -146,6 +147,13 @@ def create_app(
             status_code=200 if available else 503,
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get(
+        "/v1/providers/health", response_model=ProviderHealthResponse,
+        dependencies=[Depends(authorize)],
+    )
+    async def provider_health(request: Request):
+        return request.app.state.router.provider_health()
 
     @app.post("/v1/routes", response_model=RouteResult, dependencies=[Depends(authorize)])
     async def routes(body: RouteRequest, request: Request, response: Response):

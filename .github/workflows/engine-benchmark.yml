@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'rahvane/routing.py'
+      - 'rahvane/provider_health.py'
       - 'scripts/compare_engines.py'
       - 'scripts/explore_engine_coverage.py'
       - 'scripts/pgrouting_probe.*'
@@ -52,10 +54,14 @@ jobs:
 
   pgrouting:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-16-pgrouting postgresql-16-postgis-3
+      - name: Install SQL routing dependencies
+        run: |
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" update -qq
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends postgresql-16-pgrouting postgresql-16-postgis-3
       - run: bash scripts/pgrouting_probe.sh

@@ -45,6 +45,23 @@ are not cancelled by opening a circuit. Provider-specific commercial
 rate limits, retries and quotas must be designed against an approved
 contract before activation.
 
+### Observing provider health
+
+Authenticated GET /v1/providers/health returns the configured routing
+providers and their in-memory circuit state. It does not call an upstream
+service, perform a readiness probe or consume the half-open trial.
+Responses are non-cacheable. An empty list means no provider is registered.
+A closed circuit with a null last_status is unobserved, not proof of health.
+
+The completed and cancelled counters count admitted provider operations
+(not HTTP attempts), inflight counts active operations, and blocked counts
+admissions refused by the circuit. Requests that expire in the shared
+semaphore queue before admission are not included. The last_status is
+the most recent completed operation's outcome, even if it belongs to
+an earlier circuit generation. Circuit state is authoritative for
+admission, not last_status. All counters reset with the process; the
+response contains no keys, endpoints, coordinates or raw upstream data.
+Use /ready separately for the existing engine status probe.
 ## Route rejection diagnostics
 
 The public response still reports invalid_response for a geometrically

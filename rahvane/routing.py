@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rahvane.comparison import Comparison, compare_routes
 from rahvane.guidance import GuidancePreview, parse_guidance
-from rahvane.provider_health import ProviderHealth
+from rahvane.provider_health import ProviderHealth, ProviderHealthResponse, Status
 from rahvane.ranking import Ranking, rank_routes
 
 logger = logging.getLogger(__name__)
@@ -56,9 +56,6 @@ class Route(BaseModel):
     traffic_status: Literal["unknown"] = "unknown"
     restrictions_status: Literal["unknown"] = "unknown"
     guidance: GuidancePreview | None = None
-
-
-Status = Literal["ok", "timeout", "rate_limited", "unavailable", "invalid_response", "no_route"]
 
 
 class ProviderResult(BaseModel):
@@ -258,6 +255,13 @@ class Router:
         self.deadline_s = deadline_s
         self.slots = asyncio.Semaphore(concurrency)
         self.health = {name: ProviderHealth() for name in names}
+
+    def provider_health(self) -> ProviderHealthResponse:
+        now = asyncio.get_running_loop().time()
+        return ProviderHealthResponse(providers=[
+            self.health[provider.name].snapshot(provider.name, now)
+            for provider in self.providers
+        ])
 
     async def route(self, request: RouteRequest) -> RouteResult:
         async def fetch(provider: Provider):
