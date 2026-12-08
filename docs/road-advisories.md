@@ -37,3 +37,31 @@ or unparseable end time must not become an indefinite route-specific claim.
 Persian directions and vehicle labels require verified mappings. An unclear
 location or direction may be shown only as general context after source
 authorization; it must not be assigned to a specific route segment.
+
+## Offline directed-edge observations
+
+`rahvane.traffic` accepts operator-authorized speed observations or closure
+reports keyed by directed edge ID, canonical length and graph snapshot.
+Each observation must have a timezone-aware observation time and explicit
+expiry. A fixed 15-minute freshness limit is a provisional conservative
+setting, not a measured traffic refresh rate. Speeds are bounded from
+0.1 to 55 m/s; a closure is not encoded as zero speed.
+
+```sh
+uv run python -m scripts.assess_traffic --route data/matched-route.json --snapshot data/traffic.json --at 2026-12-07T12:00:00Z
+```
+
+A complete ETA is reported only if all traversed spans have compatible,
+fresh speed observations and no reported closure. Partial distance and time
+are reported separately; missing, future, stale or mismatched information
+does not become free-flow speed. Repeated traversal counts toward travel
+distance; partial spans assume uniform speed on that directed edge. An
+explicit closure report suppresses the complete ETA but is not independent
+proof of legal access or road state. This is an offline, aggregate-only
+experiment, not a live feed, a routing cost update or route fusion.
+No route geometry, observations, or commercial data are included in Git.
+
+Route fusion remains gated on permitted segment observations, validated
+external shape matching, compatible graph identity and a graph-native
+route generator that respects turn restrictions. Connecting candidate
+polylines or treating shared spans as legal graph transitions is not valid.

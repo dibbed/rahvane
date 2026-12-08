@@ -63,3 +63,47 @@ is absent by default. This is a lifecycle test, not a physical GPS test.
 ### Saved place search
 
 Download the local name index explicitly, then select the saved-index search option. The cache can be deleted without an API token. Search works with an unreachable backend and no token, but new route requests still require the routing backend. Saved names and coordinates are map data, not a history of user searches or trips. See [local place search](places.md) for size and coverage limits.
+
+## Debug-only Persian voice sample
+
+Build the debug app with `-PrahvaneVoicePreview=true` to enable one
+explicit pre-departure speech sample from the maneuver preview. The
+ordinary debug build and release build leave it disabled. Only known
+Persian maneuver labels are sent to the installed Android TTS engine;
+road names, coordinates and tokens are not passed. A voice must advertise
+Persian, local synthesis and installed data. There is no network-voice
+fallback or automatic voice download. The engine is stopped when the
+preview closes, the route changes, GPS preview starts or the activity
+leaves the foreground. This is not live voice navigation and remains
+subject to actual device, locale, audio and driving-safety validation.
+See the [Android TTS engine contract](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine).
+
+## Planner interaction
+
+The map-first Persian planner keeps connection settings and saved map/place
+management separate from route selection. Coordinates stay editable; named
+search results also retain their label for the selected endpoint. The map
+requires explicit point-picking mode. The primary route action and
+selectable route cards use localized distance and ETA labels; the
+recommendation explanation is only shown when the server supplies a
+consistent ranking. No live traffic or route legality is implied.
+
+On a wide display the map and scrollable controls are side by side. The
+portrait layout keeps the map above the controls; loading and request
+messages stay above the two panes. Server and token remain session-only.
+The release build starts with empty endpoints rather than demo coordinates.
+
+The hosted Monaco instrumentation test exercises settings, saved data,
+search and real route selection, and writes screenshots of the home and
+route states to its additional test outputs. The screenshots contain
+public fixture routes and no visible credentials. These are emulator
+checks, not a usability study or physical-device validation.
+
+The primary route action remains visible below the scrolling controls on
+compact phones. Coordinate and connection inputs use left-to-right text
+direction within the Persian UI. A map viewport resize refits the current
+route or loaded region after layout, with padding bounded by map size.
+The emulator test checks the actual visible selected line in the map image
+(not just route-card semantics) before saving its route screenshot.
+
+See [mobile offline controls](offline-routing.md#installed-region-catalog-and-mobile-controls) for the debug region catalog, progress, one-shot reroute, hybrid fallback, local favorites and night mode.

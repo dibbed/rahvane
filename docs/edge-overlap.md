@@ -71,3 +71,15 @@ On 2026-12-06, exact edge-walk checks were repeated against the corrected countr
 | Short | 28 / 40 | 2 | 508.105 | 0.171419 |
 
 All three checks completed without excluding partial spans. These are unique directed-edge coverage measurements, not road-legality or driving accuracy results.
+
+## Segment support
+
+Use `--segments` with check_edge_walk to report unique metres partitioned
+by the number of candidate routes covering each directed span. Partial
+spans are split at every boundary, and repeated traversal by one route
+contributes only once. The underlying analysis accepts at most six routes
+and 20,000 total edge spans on the same graph, rejecting inconsistent
+canonical lengths. It retains route indices per span for local analysis;
+the command prints aggregates only. This measures common road coverage,
+not the independence of providers, traffic speed, a continuous new path
+or evidence that any road is legal or open.

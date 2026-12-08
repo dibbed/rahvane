@@ -2,7 +2,7 @@
 
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
-The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android planner. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad remains unimplemented. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
+The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android planner. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad routing remains unimplemented; its official place-search adapter is contract-tested but deliberately not registered. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
 
 ## Development
 
@@ -24,6 +24,9 @@ Set `RAHVANE_ACCESS_TOKEN` to a random secret and `VALHALLA_URL` to a trusted Va
 ```
 
 Set distance_penalty_s_per_km in the request to apply an optional distance preference. Ranking exposes the component costs; identical coordinate sequences are grouped without deleting provider estimates. The default score is reported ETA, not a calibrated prediction.
+The ranking also reports a selection reason and the equivalent-second margin
+to the runner-up (null if unavailable). A tie is resolved by input order.
+This margin is not a confidence interval or a guarantee of route quality.
 
 Set `compare_geometry: true` to include pairwise geometry comparison in the response. The default is off. Each pair reports a sampled discrete Fréchet distance (metres), sample counts and spacing, and signed ETA and distance differences (right minus left). Sampling targets 50 m spacing with at most 128 points per route; long routes have coarser spacing. Comparison is skipped when there are fewer than two candidates, more than six candidates, more than 20,000 total geometry vertices, or a zero-length geometry.
 
@@ -84,3 +87,15 @@ or invalid. Probes are time- and size-bounded, with only one active per API
 process. A successful response does **not** qualify the graph or prove a
 route can be calculated. Restrict probe access to internal monitoring at the
 ingress and use the graph qualification check before serving routes.
+
+### Provider boundary
+
+The router independently checks candidate count (at most three per provider),
+provider identity, endpoint direction, geometry length and speed plausibility
+before ranking. An invalid batch is excluded without discarding other providers'
+responses. These checks do not establish road legality, turn restrictions or
+traffic conditions.
+
+### Hosted integration checks
+
+See [cloud integration](docs/cloud-integration.md) for the disposable GitHub Actions graph, HTTP, browser and Android checks. No persistent server is required.

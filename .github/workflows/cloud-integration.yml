@@ -1,0 +1,78 @@
+name: Cloud integration
+on:
+  push:
+    branches: [feature/cloud-integration, feature/android-planner-experience, feature/runtime-guardrails, feature/android-map-visibility, feature/offline-gorgan-app, feature/mobile-navigation-controls, feature/offline-foundation, feature/navigation-session, feature/gps-intelligence, feature/smart-rerouting, feature/offline-voice-guidance]
+  pull_request:
+    branches: [main, development]
+    paths:
+      - 'rahvane/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'web/**'
+      - 'android/**'
+      - 'uv.lock'
+      - '.github/workflows/android-live.yml'
+      - '.github/workflows/cloud-integration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gorgan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.18.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: pip install uv==0.13.4
+      - run: uv sync --locked
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends osmium-tool
+      - run: bash scripts/cloud_prepare.sh
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: bash scripts/cloud_run.sh
+      - name: Summarize measured results
+        if: always()
+        run: |
+          uv run python -m scripts.cloud_summary >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gorgan-cloud-report
+          path: data/cloud-ci/reports/
+          retention-days: 7
+          if-no-files-found: warn
+  emulator:
+    uses: ./.github/workflows/android-live.yml
+    with:
+      gps_preview: true
+      offline_probe: false
+  offline-engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        region: [monaco, gorgan]
+    uses: ./.github/workflows/android-live.yml
+    with:
+      offline_probe: true
+      offline_region: ${{ matrix.region }}
+  offline-app:
+    uses: ./.github/workflows/android-live.yml
+    with:
+      offline_app: true

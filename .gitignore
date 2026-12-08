@@ -9,3 +9,8 @@ __pycache__/
 data/
 *.osm.pbf
 *.log
+
+# Small, separately attributed public OSM integration fixtures only.
+!tests/fixtures/osm/gorgan-261205.osm.pbf
+!tests/fixtures/osm/iran-country-v426.osm.pbf
+!tests/fixtures/osm/monaco-261205.osm.pbf

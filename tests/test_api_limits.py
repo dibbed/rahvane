@@ -57,3 +57,33 @@ def test_validation_does_not_echo_sensitive_input():
             assert response.headers["cache-control"] == "no-store"
 
     asyncio.run(run())
+
+def test_inflight_limit_rejects_busy_requests_and_recovers_after_cancellation():
+    async def run():
+        app = create_app(token="test", max_inflight_requests=1)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            entered = asyncio.Event()
+            blocked = asyncio.Event()
+
+            async def body():
+                entered.set()
+                await blocked.wait()
+                yield b"{}"
+
+            task = asyncio.create_task(client.post("/v1/routes", content=body()))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                busy = await client.post("/v1/routes", json={})
+                assert busy.status_code == 503
+                assert busy.headers["retry-after"] == "1"
+                assert busy.headers["cache-control"] == "no-store"
+                assert (await client.get("/health")).status_code == 200
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            assert (await client.post("/v1/routes", json={})).status_code == 401
+
+    asyncio.run(run())

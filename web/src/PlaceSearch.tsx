@@ -79,7 +79,7 @@ export function PlaceSearch({ token, target, origin, onChoose }: Props) {
       {places.map((place, i) => <button key={i} type="button" className="place-result"
         onClick={() => { reset(); setQuery(""); onChoose(place.point); }}>
         <strong>{place.name}</strong>
-        <span>{place.kind === "road" ? "نقطه‌ای روی معبر" : "مکان ثبت‌شده"} · <bdi>{place.point.lat.toFixed(5)}, {place.point.lon.toFixed(5)}</bdi></span>
+        <span>{place.kind === "road" ? "نقطه‌ای روی معبر" : place.kind === "address" ? "پلاک ثبت‌شده؛ ورودی تأیید نشده" : "مکان ثبت‌شده"} · <bdi>{place.point.lat.toFixed(5)}, {place.point.lon.toFixed(5)}</bdi></span>
       </button>)}
     </div>}
   </section>;

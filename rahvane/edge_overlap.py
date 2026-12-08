@@ -96,3 +96,60 @@ def compare_edges(left: MatchedRoute, right: MatchedRoute) -> EdgeOverlap:
         right_coverage=shared / right_m,
         jaccard=shared / (left_m + right_m - shared),
     )
+
+
+class SegmentSupport(BaseModel):
+    edge_id: int
+    start: float
+    end: float
+    length_m: float
+    route_indices: list[int]
+
+
+class SegmentAnalysis(BaseModel):
+    graph_id: str
+    unique_m: float
+    shared_m: float
+    support_m: dict[int, float]
+    segments: list[SegmentSupport]
+
+
+def analyze_segments(routes: list[MatchedRoute]) -> SegmentAnalysis:
+    if not 1 <= len(routes) <= 6 or sum(len(route.edges) for route in routes) > 20_000:
+        raise ValueError("Unsupported segment analysis size")
+    graph_id = routes[0].graph_id
+    if any(route.graph_id != graph_id for route in routes):
+        raise ValueError("Routes must use the same graph snapshot")
+    lengths: dict[int, float] = {}
+    events = defaultdict(lambda: defaultdict(list))
+    for index, route in enumerate(routes):
+        for edge_id, intervals in coverage(route, lengths).items():
+            for start, end in intervals:
+                events[edge_id][start].append((index, True))
+                events[edge_id][end].append((index, False))
+
+    segments = []
+    support_m: dict[int, float] = defaultdict(float)
+    for edge_id, boundaries in sorted(events.items()):
+        active = set()
+        previous = None
+        for position, changes in sorted(boundaries.items()):
+            if active and previous is not None:
+                length = lengths[edge_id] * (position - previous)
+                segments.append(SegmentSupport(
+                    edge_id=edge_id, start=previous, end=position,
+                    length_m=length, route_indices=sorted(active),
+                ))
+                support_m[len(active)] += length
+            for index, entering in changes:
+                if entering:
+                    active.add(index)
+                else:
+                    active.remove(index)
+            previous = position
+
+    return SegmentAnalysis(
+        graph_id=graph_id, unique_m=sum(support_m.values()),
+        shared_m=sum(length for count, length in support_m.items() if count > 1),
+        support_m=dict(support_m), segments=segments,
+    )

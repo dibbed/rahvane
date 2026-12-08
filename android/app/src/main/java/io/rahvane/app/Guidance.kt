@@ -8,7 +8,9 @@ data class Maneuver(
     val location: Coordinate,
     val distance: Double,
     val roadName: String,
-    val exitNumber: Int?
+    val exitNumber: Int?,
+    val shapeIndex: Int? = null,
+    val durationSeconds: Double? = null,
 )
 
 fun parseManeuvers(data: JSONObject?): List<Maneuver> {
@@ -34,7 +36,8 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
                 value.toInt()
             }
             Maneuver(kind, modifier, Coordinate(position.getDouble(1), position.getDouble(0)),
-                distance.toDouble(), name, exit)
+                distance.toDouble(), name, exit, durationSeconds = step.opt("duration_s")
+                    .let { (it as? Number)?.toDouble()?.takeIf { value -> value.isFinite() && value in 0.0..604800.0 } })
         }
         require(result.first().kind == "depart" && result.last().kind == "arrive")
         result
@@ -43,8 +46,10 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
     }
 }
 
+private const val UNAVAILABLE_MANEUVER = "دستور این مرحله قابل نمایش نیست"
+
 fun maneuverLabel(step: Maneuver): String {
-    val unavailable = "دستور این مرحله قابل نمایش نیست"
+    val unavailable = UNAVAILABLE_MANEUVER
     val turn = when (step.modifier) {
         "left" -> "به چپ بپیچید"
         "right" -> "به راست بپیچید"
@@ -66,3 +71,10 @@ fun maneuverLabel(step: Maneuver): String {
         else -> unavailable
     }
 }
+
+
+internal fun maneuverSpeechText(step: Maneuver): String? =
+    maneuverLabel(step).takeUnless { it == UNAVAILABLE_MANEUVER }
+
+internal fun isPreviewVoice(language: String, requiresNetwork: Boolean, notInstalled: Boolean) =
+    language == "fa" && !requiresNetwork && !notInstalled

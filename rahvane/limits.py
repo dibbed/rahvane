@@ -10,11 +10,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 class ApiLimits:
     """Bounded, per-process limits for the local API, not a distributed gateway."""
 
-    def __init__(self, app: ASGIApp, max_body_bytes: int, requests_per_minute: int):
-        if max_body_bytes < 1 or requests_per_minute < 1:
+    def __init__(
+        self, app: ASGIApp, max_body_bytes: int, requests_per_minute: int,
+        max_inflight_requests: int = 32,
+    ):
+        if max_body_bytes < 1 or requests_per_minute < 1 or max_inflight_requests < 1:
             raise ValueError("API limits must be positive")
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.max_inflight_requests = max_inflight_requests
+        self.inflight = 0
         self.capacity = requests_per_minute
         self.tokens = float(requests_per_minute)
         self.updated = time.monotonic()
@@ -49,6 +54,16 @@ class ApiLimits:
             await reject(429, "Request limit reached", {"Retry-After": str(retry_after)})
             return
 
+        if self.inflight >= self.max_inflight_requests:
+            await reject(503, "Request concurrency limit reached", {"Retry-After": "1"})
+            return
+        self.inflight += 1
+        try:
+            await self.serve(scope, receive, send_private, reject)
+        finally:
+            self.inflight -= 1
+
+    async def serve(self, scope, receive, send_private, reject):
         body = bytearray()
         try:
             async with asyncio.timeout(10):
