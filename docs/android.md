@@ -107,3 +107,15 @@ The emulator test checks the actual visible selected line in the map image
 (not just route-card semantics) before saving its route screenshot.
 
 See [mobile offline controls](offline-routing.md#installed-region-catalog-and-mobile-controls) for the debug region catalog, progress, one-shot reroute, hybrid fallback, local favorites and night mode.
+
+
+## Online maneuver geometry
+
+When the qualified Valhalla response includes step LineStrings that reconstruct
+the complete route in order, the API attaches optional zero-based shape indices
+to its maneuvers. Consecutive duplicate coordinates do not change the original
+index space. Missing or inconsistent step geometry leaves the preview available
+without anchors. Android accepts the indices only as a complete, strictly
+increasing sequence matching the route coordinates and endpoints. Older servers
+remain compatible. These are geometry anchors, not proof of road legality or
+physical GPS accuracy; existing foreground navigation restrictions still apply.

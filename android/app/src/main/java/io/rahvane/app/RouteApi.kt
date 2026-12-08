@@ -63,12 +63,22 @@ fun parsePlan(payload: JSONObject): Plan {
         val route = raw.getJSONObject(i)
         val shape = route.getJSONArray("geometry")
         require(shape.length() in 2..100_000)
+        val geometry = (0 until shape.length()).map { j ->
+            val pair = shape.getJSONArray(j)
+            require(pair.length() == 2 && pair.get(0) is Number && pair.get(1) is Number)
+            Coordinate(pair.getDouble(1), pair.getDouble(0))
+        }
+        val steps = parseManeuvers(route.optJSONObject("guidance"))
+        val indices = steps.mapNotNull { it.shapeIndex }
+        val anchored = indices.size == steps.size && indices.firstOrNull() == 0 &&
+            indices.lastOrNull() == geometry.lastIndex &&
+            indices.zipWithNext().all { (a, b) -> a < b } &&
+            steps.zip(indices).all { (step, index) ->
+                index in geometry.indices && geometry[index] == step.location
+            }
         Route(route.getString("provider"), positive(route.get("distance_m")),
-            positive(route.get("duration_s")), (0 until shape.length()).map { j ->
-                val pair = shape.getJSONArray(j)
-                require(pair.length() == 2 && pair.get(0) is Number && pair.get(1) is Number)
-                Coordinate(pair.getDouble(1), pair.getDouble(0))
-            }, parseManeuvers(route.optJSONObject("guidance")))
+            positive(route.get("duration_s")), geometry,
+            if (anchored) steps else steps.map { it.copy(shapeIndex = null) })
     }
     val ranking = payload.getJSONObject("ranking")
     val rawScores = ranking.getJSONArray("scores")

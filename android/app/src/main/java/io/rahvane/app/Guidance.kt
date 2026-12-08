@@ -36,7 +36,9 @@ fun parseManeuvers(data: JSONObject?): List<Maneuver> {
                 value.toInt()
             }
             Maneuver(kind, modifier, Coordinate(position.getDouble(1), position.getDouble(0)),
-                distance.toDouble(), name, exit, durationSeconds = step.opt("duration_s")
+                distance.toDouble(), name, exit, shapeIndex = (step.opt("shape_index") as? Number)?.let {
+                    it.toInt().takeIf { index -> index in 0..99_999 && it.toDouble() == index.toDouble() }
+                }, durationSeconds = step.opt("duration_s")
                     .let { (it as? Number)?.toDouble()?.takeIf { value -> value.isFinite() && value in 0.0..604800.0 } })
         }
         require(result.first().kind == "depart" && result.last().kind == "arrive")
