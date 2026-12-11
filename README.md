@@ -1,5 +1,9 @@
 # Rahvane
 
+> **Project status: Paused**
+>
+> Development is currently on hold. I may return to Rahvane in the future when I have the time to continue working on it. The repository will remain available for anyone interested in exploring the project. Thanks for your interest and support!
+
 Rahvane is a routing backend for comparing route candidates and evaluating travel-time estimates.
 
 The alpha supports an operator-managed Valhalla instance, a Persian web planner and a native Android planner. The Neshan v4 adapter is implemented and contract-tested but deliberately not registered with the application. Balad routing remains unimplemented; its official place-search adapter is contract-tested but deliberately not registered. Both external services require access and data-use clearance. No comparative accuracy claims have been established.
