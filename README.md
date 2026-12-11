@@ -105,3 +105,11 @@ traffic conditions.
 ### Hosted integration checks
 
 See [cloud integration](docs/cloud-integration.md) for the disposable GitHub Actions graph, HTTP, browser and Android checks. No persistent server is required.
+
+## License
+
+Rahvane's original source code and associated documentation are available under the [MIT License](LICENSE).
+
+The OpenStreetMap data fixtures and derived map data retain their applicable [ODbL 1.0 terms](https://www.openstreetmap.org/copyright). See [fixture provenance and licensing](tests/fixtures/osm/README.md). Third-party software, including dependencies and bundled upstream components, retains its respective licenses and notices. This license does not grant access to or reuse rights for Neshan, Balad, or other third-party services and data.
+
+Rahvane is an experimental project, not a production-ready driving navigator.
